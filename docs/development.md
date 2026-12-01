@@ -11,6 +11,15 @@ go build -o osmium ./cmd/osmium   # 调试构建（保留符号表，体积大�
 ./osmium --help
 ```
 
+使用 Nix Flake（详见 [nixos.md](nixos.md)）：
+
+```sh
+nix develop                 # 进入含 Go、Node.js、step-ca、rustfs、openssh 的开发环境
+nix build .#osmium          # 构建完整 Server + CLI
+nix build .#osmium-agent    # 构建独立轻量 Agent
+nix flake check -L          # 运行构建、单元测试与 NixOS 模块校验
+```
+
 ### 容器构建
 
 仓库根目录的 [Dockerfile](../Dockerfile) 采用多阶段构建（Node 构建前端 + Go 原生交叉编译 + `distroless:nonroot` 运行时），提供 `server`（默认）与 `agent` 两个 target：

@@ -31,6 +31,7 @@ docker pull ghcr.io/indexyz/osmium-agent:latest
 
 - [架构](docs/architecture.md)
 - [部署](docs/deployment.md)
+- [Nix Flake 与 NixOS 模块](docs/nixos.md)
 - [原生 SSH 客户端与 ssh-agent](docs/native-ssh.md)
 - [开发与测试](docs/development.md)
 - [默认决定与未实现功能](docs/decisions.md)

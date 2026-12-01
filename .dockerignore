@@ -10,6 +10,11 @@ web/dist
 docs
 examples
 *.md
+nix
+flake.nix
+flake.lock
+result
+result-*
 osmium
 osmium-agent
 osmium.exe

@@ -1,6 +1,6 @@
 # 部署
 
-配置示例在 [`examples/`](../examples/)。
+配置示例在 [`examples/`](../examples/)；NixOS 声明式模块与打包见 [nixos.md](nixos.md)。
 
 ## 1. step-ca
 
