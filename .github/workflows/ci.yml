@@ -44,6 +44,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build Web UI for go:embed
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
@@ -75,10 +88,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-
-      - name: Install Web UI dependencies
-        working-directory: web
-        run: npm ci
 
       - name: Setup Go
         uses: actions/setup-go@v5

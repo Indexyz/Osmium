@@ -4,5 +4,6 @@ dev/
 /osmium-agent
 /node_modules/
 web/node_modules/
+web/dist/
 /result
 /result-*

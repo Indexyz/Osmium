@@ -4,6 +4,7 @@ GOFLAGS_RELEASE = -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 
 .PHONY: web build agent test size
 web:
+	@test -d web/node_modules || npm --prefix web ci
 	npm --prefix web run build
 
 build: web
@@ -14,7 +15,7 @@ build: web
 agent:
 	CGO_ENABLED=0 go build $(GOFLAGS_RELEASE) -o osmium-agent ./cmd/osmium-agent
 
-test:
+test: web
 	npm --prefix web test
 	go test -race ./...
 

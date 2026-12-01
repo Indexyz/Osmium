@@ -7,7 +7,7 @@ make web                          # 构建 React + ghostty-web 前端到 web/dis
 make build                        # 构建前端并发布构建 Server + CLI，输出 ./osmium
 make agent                        # 独立 Agent，输出 ./osmium-agent（可加 GOOS/GOARCH/GOARM 交叉编译）
 make size                         # 构建两者并打印体积
-go build -o osmium ./cmd/osmium   # 调试构建（保留符号表，体积大；复用已有 web/dist）
+go build -o osmium ./cmd/osmium   # 调试构建（保留符号表；首次需先 make web 生成未纳入 Git 的 web/dist）
 ./osmium --help
 ```
 
