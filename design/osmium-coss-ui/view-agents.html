@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium 控制台 · 活跃会话管理</title>
+  <link rel="stylesheet" href="coss.css" />
+  <style>
+    .coss-sidebar { width: var(--sidebar-width); flex-basis: var(--sidebar-width); }
+    .coss-inset { border-radius: var(--radius-inset); }
+    .coss-frame { border-radius: var(--radius-frame); }
+    .nav-item { border-radius: var(--radius-pill); }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div class="coss-shell" data-dc-id="agents-shell">
+    <aside class="coss-sidebar" data-dc-id="agents-sidebar">
+      <div class="sidebar-brand">
+        <span class="sidebar-brand__mark">Os</span>
+        <span class="sidebar-brand__name">Osmium</span>
+        <span class="sidebar-brand__scope">prod</span>
+      </div>
+      <div class="sidebar-section-label">控制台</div>
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <span>设备</span><span class="nav-item__count">18</span>
+        </button>
+        <button type="button" class="nav-item nav-item--active" data-dc-id="agents-nav-active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><path d="M9 12h6"></path><path d="M9 16h4"></path></svg>
+          <span>会话</span><span class="nav-item__count">3</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+          <span>用户</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <span class="sidebar-user__avatar">AC</span>
+          <div class="sidebar-user__meta">
+            <span class="sidebar-user__name">Alice Chen</span>
+            <span class="sidebar-user__role">管理员</span>
+          </div>
+        </div>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          <span>退出登录</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="coss-inset" data-dc-id="agents-inset">
+      <header class="inset-header">
+        <nav class="breadcrumb">
+          <span class="breadcrumb__muted">控制台</span>
+          <span class="breadcrumb__muted">/</span>
+          <span class="breadcrumb__current">会话</span>
+        </nav>
+        <div class="inset-header__right">
+          <span class="coss-badge coss-badge--neutral">GET /api/v1/ssh-sessions</span>
+          <button type="button" class="coss-btn coss-btn--sm">刷新列表</button>
+        </div>
+      </header>
+
+      <div class="inset-body">
+        <div class="page-heading">
+          <div>
+            <h1 class="page-heading__title" data-dc-id="agents-title">活跃 SSH 会话</h1>
+            <p class="page-heading__desc">
+              查看当前运行中的 Web 终端与 CLI 原生隧道会话，支持主动断开指定会话（仅关闭对应 smux stream，不影响共享隧道）。
+            </p>
+          </div>
+        </div>
+
+        <section class="metrics-grid" data-dc-id="agents-metrics">
+          <div class="metric-card">
+            <div class="metric-card__label"><span>活跃会话总数</span><span class="coss-badge coss-badge--ok">运行中</span></div>
+            <div class="metric-card__value">3</div>
+            <div class="metric-card__sub">2 条 Web 终端 · 1 条 CLI 原生隧道</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-card__label"><span>单用户配额</span><span class="cell-mono">max_per_user</span></div>
+            <div class="metric-card__value">2 / 10</div>
+            <div class="metric-card__sub">最长持续 8h · 空闲 30m 自动回收</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-card__label"><span>短期证书签发</span><span class="cell-mono">step-ca</span></div>
+            <div class="metric-card__value">60s</div>
+            <div class="metric-card__sub">证书过期不中断已建立 SSH 连接</div>
+          </div>
+        </section>
+
+        <section class="coss-frame" data-dc-id="agents-table-frame">
+          <div class="coss-frame__header">
+            <label class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+              <input type="text" placeholder="按设备、登录账号或用户筛选活跃会话…" />
+            </label>
+          </div>
+          <div class="coss-frame__panel">
+            <table class="coss-table" data-dc-id="agents-table">
+              <thead>
+                <tr>
+                  <th>Session ID</th>
+                  <th>目标设备</th>
+                  <th>模式</th>
+                  <th>发起用户</th>
+                  <th>状态</th>
+                  <th>建立时间</th>
+                  <th class="coss-table__right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="cell-mono">s-94a1f8c2</td>
+                  <td><span class="cell-title">deploy@prod-web-1</span> <span class="cell-mono">(host-123)</span></td>
+                  <td><span class="coss-chip">web</span></td>
+                  <td>Alice Chen</td>
+                  <td><span class="coss-badge coss-badge--ok"><span class="coss-badge__dot"></span>active</span></td>
+                  <td class="cell-mono">12 分钟前</td>
+                  <td class="coss-table__right">
+                    <button type="button" class="coss-btn coss-btn--danger coss-btn--sm" data-dc-id="btn-close-sess-1">强制断开</button>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="cell-mono">s-3e07b4d9</td>
+                  <td><span class="cell-title">ops@prod-api-gateway-2</span> <span class="cell-mono">(host-204)</span></td>
+                  <td><span class="coss-chip">web</span></td>
+                  <td>Alice Chen</td>
+                  <td><span class="coss-badge coss-badge--ok"><span class="coss-badge__dot"></span>active</span></td>
+                  <td class="cell-mono">4 分钟前</td>
+                  <td class="coss-table__right">
+                    <button type="button" class="coss-btn coss-btn--danger coss-btn--sm">强制断开</button>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="cell-mono">s-71c5d20e</td>
+                  <td><span class="cell-title">ops@prod-cache-redis-1</span> <span class="cell-mono">(host-215)</span></td>
+                  <td><span class="coss-chip">native</span></td>
+                  <td>Bob Lin</td>
+                  <td><span class="coss-badge coss-badge--ok"><span class="coss-badge__dot"></span>active</span></td>
+                  <td class="cell-mono">39 分钟前</td>
+                  <td class="coss-table__right">
+                    <button type="button" class="coss-btn coss-btn--danger coss-btn--sm">强制断开</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="coss-frame__footer">
+            <span>共 3 条活跃 SSH 会话</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

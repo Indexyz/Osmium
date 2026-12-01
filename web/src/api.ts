@@ -10,6 +10,8 @@ export interface MeResponse {
   user: UserInfo;
   is_admin: boolean;
   csrf_token?: string;
+  scope?: string;
+  policy_revision?: number;
 }
 
 export type HostStatus = "ready" | "connecting" | "offline" | "disabled";
@@ -44,6 +46,85 @@ export interface SessionView {
   created_at: string;
   terminal_path?: string;
   end_reason: string | null;
+}
+
+export interface AgentInfo {
+  agent_id: string;
+  host_id: string;
+  connection_epoch: number;
+  data_ready: boolean;
+  mux_active: boolean;
+  mux_gen?: number;
+  agent_version: string;
+  reported_labels?: Record<string, string>;
+  connected_at: string;
+  streams: number;
+  pending_streams: number;
+}
+
+export interface SubjectSelector {
+  user_id?: string;
+  issuer?: string;
+  subject?: string;
+  group?: string;
+}
+
+export interface HostSelector {
+  ids?: string[];
+  labels?: Record<string, string>;
+}
+
+export interface GrantItem {
+  id: string;
+  subjects: SubjectSelector[];
+  hosts: HostSelector;
+  logins: string[];
+}
+
+export interface CLITokenInfo {
+  id: string;
+  user_id: string;
+  display_name?: string;
+  issuer?: string;
+  created_at: string;
+  expires_at: string;
+  last_used_at?: string;
+}
+
+export interface CertRoleItem {
+  id: string;
+  subjects: SubjectSelector[];
+  principals: string[];
+  max_ttl?: string;
+  extensions?: string[];
+}
+
+export interface AuditEvent {
+  id: string;
+  time: string;
+  actor?: string;
+  user?: string;
+  action: string;
+  result: string;
+  target?: string;
+  session_id?: string;
+  policy_revision?: number;
+  reason?: string;
+}
+
+export interface UpsertHostPayload {
+  display_name?: string;
+  connection_mode?: "tunnel" | "direct" | "both";
+  ssh_address?: string;
+  disabled?: boolean;
+  policy_labels?: Record<string, string>;
+  allowed_login_users: string[];
+  ssh_host_keys?: string[];
+  host_cert_principals?: string[];
+  agent?: {
+    id: string;
+    client_cert_cn: string;
+  };
 }
 
 export class ApiError extends Error {
@@ -214,6 +295,176 @@ export function createSession(
     },
     signal,
   });
+}
+
+export async function fetchSessions(signal?: AbortSignal): Promise<SessionView[]> {
+  const data = await request<{ items?: SessionView[] }>("/api/v1/ssh-sessions", { signal });
+  return data.items ?? [];
+}
+
+export function closeSession(sessionId: string, csrfToken: string): Promise<SessionView> {
+  return request<SessionView>(`/api/v1/ssh-sessions/${encodeURIComponent(sessionId)}/close`, {
+    method: "POST",
+    csrfToken,
+  });
+}
+
+export async function fetchAdminAgents(signal?: AbortSignal): Promise<AgentInfo[]> {
+  const data = await request<{ items?: AgentInfo[] }>("/api/v1/admin/agents?limit=500", { signal });
+  return data.items ?? [];
+}
+
+export function upsertAdminHost(
+  hostId: string,
+  payload: UpsertHostPayload,
+  csrfToken: string
+): Promise<{ policy_revision: number }> {
+  return request<{ policy_revision: number }>(`/api/v1/admin/hosts/${encodeURIComponent(hostId)}`, {
+    method: "PUT",
+    csrfToken,
+    body: payload,
+  });
+}
+
+export function deleteAdminHost(
+  hostId: string,
+  csrfToken: string
+): Promise<{ deleted: string; policy_revision: number }> {
+  return request<{ deleted: string; policy_revision: number }>(
+    `/api/v1/admin/hosts/${encodeURIComponent(hostId)}`,
+    { method: "DELETE", csrfToken }
+  );
+}
+
+export async function fetchAdminGrants(
+  signal?: AbortSignal
+): Promise<{ items: GrantItem[]; scope: string; policy_revision: number }> {
+  const data = await request<{ items?: GrantItem[]; scope?: string; policy_revision?: number }>(
+    "/api/v1/admin/grants",
+    { signal }
+  );
+  return {
+    items: data.items ?? [],
+    scope: data.scope ?? "",
+    policy_revision: data.policy_revision ?? 0,
+  };
+}
+
+export function upsertAdminGrant(
+  grantId: string,
+  grant: Omit<GrantItem, "id">,
+  csrfToken: string
+): Promise<{ policy_revision: number }> {
+  return request<{ policy_revision: number }>(
+    `/api/v1/admin/grants/${encodeURIComponent(grantId)}`,
+    { method: "PUT", csrfToken, body: grant }
+  );
+}
+
+export function deleteAdminGrant(
+  grantId: string,
+  csrfToken: string
+): Promise<{ deleted: string; policy_revision: number }> {
+  return request<{ deleted: string; policy_revision: number }>(
+    `/api/v1/admin/grants/${encodeURIComponent(grantId)}`,
+    { method: "DELETE", csrfToken }
+  );
+}
+
+export async function fetchAdminCLITokens(signal?: AbortSignal): Promise<CLITokenInfo[]> {
+  const data = await request<{ items?: CLITokenInfo[] }>("/api/v1/admin/cli-tokens", { signal });
+  return data.items ?? [];
+}
+
+export function revokeAdminCLIToken(tokenId: string, csrfToken: string): Promise<void> {
+  return request(`/api/v1/admin/cli-tokens/${encodeURIComponent(tokenId)}/revoke`, {
+    method: "POST",
+    csrfToken,
+  });
+}
+
+export interface RevokeUserResponse {
+  user_id: string;
+  revoked_web_sessions: number;
+  revoked_cli_tokens: number;
+  closed_sessions: number;
+}
+
+export function revokeAdminUser(userId: string, csrfToken: string): Promise<RevokeUserResponse> {
+  return request<RevokeUserResponse>(`/api/v1/admin/users/${encodeURIComponent(userId)}/revoke`, {
+    method: "POST",
+    csrfToken,
+  });
+}
+
+export async function fetchHostCAs(signal?: AbortSignal): Promise<string[]> {
+  const data = await request<{ host_ca_public_keys?: string[] }>("/api/v1/host-cas", { signal });
+  return data.host_ca_public_keys ?? [];
+}
+
+export function setAdminHostCAs(
+  keys: string[],
+  csrfToken: string
+): Promise<{ host_ca_public_keys: string[]; policy_revision: number }> {
+  return request<{ host_ca_public_keys: string[]; policy_revision: number }>(
+    "/api/v1/admin/host-cas",
+    {
+      method: "PUT",
+      csrfToken,
+      body: { host_ca_public_keys: keys },
+    }
+  );
+}
+
+export async function fetchAdminCertRoles(signal?: AbortSignal): Promise<CertRoleItem[]> {
+  const data = await request<{ items?: CertRoleItem[] }>("/api/v1/admin/cert-roles", { signal });
+  return data.items ?? [];
+}
+
+export function upsertAdminCertRole(
+  roleId: string,
+  role: Omit<CertRoleItem, "id">,
+  csrfToken: string
+): Promise<{ policy_revision: number }> {
+  return request<{ policy_revision: number }>(
+    `/api/v1/admin/cert-roles/${encodeURIComponent(roleId)}`,
+    { method: "PUT", csrfToken, body: role }
+  );
+}
+
+export function deleteAdminCertRole(
+  roleId: string,
+  csrfToken: string
+): Promise<{ deleted: string; policy_revision: number }> {
+  return request<{ deleted: string; policy_revision: number }>(
+    `/api/v1/admin/cert-roles/${encodeURIComponent(roleId)}`,
+    { method: "DELETE", csrfToken }
+  );
+}
+
+export async function fetchAdminAudit(
+  opts: { query?: string; cursor?: string; limit?: number } = {},
+  signal?: AbortSignal
+): Promise<{ items: AuditEvent[]; next_cursor?: string }> {
+  const params: string[] = [`limit=${opts.limit ?? 50}`];
+  const q = (opts.query ?? "").trim();
+  if (q) {
+    if (q.includes(".")) {
+      params.push(`action=${encodeURIComponent(q)}`);
+    } else if (q.startsWith("s-")) {
+      params.push(`session_id=${encodeURIComponent(q)}`);
+    } else {
+      params.push(`user=${encodeURIComponent(q)}`);
+    }
+  }
+  if (opts.cursor) {
+    params.push(`cursor=${encodeURIComponent(opts.cursor)}`);
+  }
+  const data = await request<{ items?: AuditEvent[]; next_cursor?: string }>(
+    `/api/v1/admin/audit?${params.join("&")}`,
+    { signal }
+  );
+  return { items: data.items ?? [], next_cursor: data.next_cursor };
 }
 
 export async function logout(csrfToken: string): Promise<void> {

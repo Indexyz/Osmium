@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "title": "Osmium 默认界面设计稿 (coss ui + Sidebar)",
+  "kind": "prototype",
+  "description": "基于 coss.com/ui 设计体系（Sidebar + SidebarInset + Frame + Tactile Button/Table）与参考侧边栏重构的 Osmium 控制台全套设计稿。",
+  "artboards": [
+    {
+      "id": "dashboard-light",
+      "title": "主控台 · 设备目录 — coss Light（对齐参考图）",
+      "file": "dashboard-light.html",
+      "width": 1440,
+      "height": 900,
+      "group": "dashboard"
+    },
+    {
+      "id": "dashboard-dark",
+      "title": "主控台 · 设备目录 — coss Dark 深色变体",
+      "file": "dashboard-dark.html",
+      "width": 1440,
+      "height": 900,
+      "group": "dashboard"
+    },
+    {
+      "id": "dashboard-terminal",
+      "title": "主控台 · 内嵌多标签 Web SSH 终端视图",
+      "file": "dashboard-terminal.html",
+      "width": 1440,
+      "height": 900,
+      "group": "dashboard"
+    },
+    {
+      "id": "view-agents",
+      "title": "侧栏子页 · 活跃会话管理 (/api/v1/ssh-sessions)",
+      "file": "view-agents.html",
+      "width": 1440,
+      "height": 900,
+      "group": "admin-views"
+    },
+    {
+      "id": "view-users",
+      "title": "侧栏子页 · 用户授权与一键吊销",
+      "file": "view-users.html",
+      "width": 1440,
+      "height": 900,
+      "group": "admin-views"
+    },
+    {
+      "id": "view-settings",
+      "title": "侧栏子页 · 设置 / 访问与安全 (Host CA & Roles)",
+      "file": "view-settings.html",
+      "width": 1440,
+      "height": 900,
+      "group": "admin-views"
+    },
+    {
+      "id": "coss-login",
+      "title": "登录页 · Web OIDC 登录 (coss Card)",
+      "file": "coss-login.html",
+      "width": 1440,
+      "height": 900,
+      "group": "auth-mobile"
+    },
+    {
+      "id": "coss-mobile",
+      "title": "移动端 · 抽屉式 Sidebar 与卡片列表 (390×844)",
+      "file": "coss-mobile.html",
+      "width": 390,
+      "height": 844,
+      "group": "auth-mobile"
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "sidebar_width",
+      "label": "侧边栏宽度",
+      "var": "--sidebar-width",
+      "type": "range",
+      "min": 216,
+      "max": 296,
+      "step": 8,
+      "unit": "px",
+      "default": 248
+    },
+    {
+      "id": "sidebar_bg",
+      "label": "侧边栏底色 (--sidebar-bg)",
+      "var": "--sidebar-bg",
+      "type": "color",
+      "default": "#f8f8fa"
+    },
+    {
+      "id": "bg",
+      "label": "主画布底色 (--bg)",
+      "var": "--bg",
+      "type": "color",
+      "default": "#ffffff"
+    },
+    {
+      "id": "primary",
+      "label": "主按钮强调色 (--primary)",
+      "var": "--primary",
+      "type": "color",
+      "default": "#18181b"
+    },
+    {
+      "id": "radius_inset",
+      "label": "Inset 主面板圆角",
+      "var": "--radius-inset",
+      "type": "range",
+      "min": 0,
+      "max": 20,
+      "step": 2,
+      "unit": "px",
+      "default": 12
+    },
+    {
+      "id": "radius_frame",
+      "label": "Frame 表格外框圆角",
+      "var": "--radius-frame",
+      "type": "range",
+      "min": 4,
+      "max": 20,
+      "step": 2,
+      "unit": "px",
+      "default": 12
+    },
+    {
+      "id": "radius_pill",
+      "label": "侧栏选中项圆角",
+      "var": "--radius-pill",
+      "type": "range",
+      "min": 6,
+      "max": 999,
+      "step": 2,
+      "unit": "px",
+      "default": 10
+    },
+    {
+      "id": "radius_control",
+      "label": "按钮与输入框圆角",
+      "var": "--radius-control",
+      "type": "range",
+      "min": 4,
+      "max": 14,
+      "step": 1,
+      "unit": "px",
+      "default": 8
+    }
+  ]
+}

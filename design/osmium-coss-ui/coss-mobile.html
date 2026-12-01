@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium · 移动端抽屉 Sidebar 与卡片列表</title>
+  <link rel="stylesheet" href="coss.css" />
+  <style>
+    .m-page {
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      position: relative;
+      width: 100%;
+    }
+
+    .m-header {
+      align-items: center;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex: 0 0 52px;
+      gap: 10px;
+      padding: 0 14px;
+    }
+
+    .m-body {
+      background: var(--sidebar-bg);
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+      padding: 14px;
+    }
+
+    /* Card-variant host item for narrow viewport */
+    .m-host-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--btn-secondary-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+    }
+
+    .m-host-card__top {
+      align-items: flex-start;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .m-host-card__bottom {
+      align-items: center;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      gap: 8px;
+      justify-content: space-between;
+      padding-top: 10px;
+    }
+
+    /* Slide-over Mobile Sidebar Sheet */
+    .m-backdrop {
+      background: rgba(9, 9, 11, 0.28);
+      inset: 0;
+      position: absolute;
+      z-index: 10;
+    }
+
+    .m-drawer {
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--border);
+      bottom: 0;
+      box-shadow: 12px 0 32px rgba(9, 9, 11, 0.14);
+      display: flex;
+      flex-direction: column;
+      left: 0;
+      padding: 14px 12px;
+      position: absolute;
+      top: 0;
+      width: 268px;
+      z-index: 20;
+    }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div class="m-page" data-dc-id="mobile-coss-page">
+    <header class="m-header" data-dc-id="mobile-coss-header">
+      <button type="button" class="icon-btn" id="open-drawer-btn" aria-label="打开导航抽屉" data-dc-id="mobile-menu-trigger">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+      <span class="sidebar-brand__name">Osmium</span>
+      <span class="breadcrumb__muted">/</span>
+      <span class="breadcrumb__current">设备</span>
+      <button type="button" class="coss-btn coss-btn--sm" style="margin-left: auto;" id="preview-cards-btn" data-dc-id="mobile-toggle-drawer-hint">
+        切换抽屉
+      </button>
+    </header>
+
+    <main class="m-body" data-dc-id="mobile-cards-list">
+      <label class="search-box" style="max-width: none; flex: 0 0 34px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+        <input type="text" placeholder="按标签或设备名过滤…" />
+      </label>
+
+      <!-- Card-variant table rows (coss Table variant="card" mobile adaptation) -->
+      <article class="m-host-card" data-dc-id="mobile-card-1">
+        <div class="m-host-card__top">
+          <div>
+            <div class="cell-title">prod-web-1</div>
+            <div class="cell-mono">host-123</div>
+          </div>
+          <span class="coss-badge coss-badge--ok"><span class="coss-badge__dot"></span>ready</span>
+        </div>
+        <div class="chip-list">
+          <span class="coss-chip"><span class="coss-chip__k">env=</span>prod</span>
+          <span class="coss-chip"><span class="coss-chip__k">role=</span>web</span>
+          <span class="coss-chip"><span class="coss-chip__k">az=</span>ap-east-1a</span>
+        </div>
+        <div class="m-host-card__bottom">
+          <select class="coss-select"><option>deploy</option><option>ops</option></select>
+          <button type="button" class="coss-btn coss-btn--primary coss-btn--sm">连接终端</button>
+        </div>
+      </article>
+
+      <article class="m-host-card" data-dc-id="mobile-card-2">
+        <div class="m-host-card__top">
+          <div>
+            <div class="cell-title">prod-api-gateway-2</div>
+            <div class="cell-mono">host-204</div>
+          </div>
+          <span class="coss-badge coss-badge--ok"><span class="coss-badge__dot"></span>ready</span>
+        </div>
+        <div class="chip-list">
+          <span class="coss-chip"><span class="coss-chip__k">env=</span>prod</span>
+          <span class="coss-chip"><span class="coss-chip__k">role=</span>gateway</span>
+        </div>
+        <div class="m-host-card__bottom">
+          <select class="coss-select"><option>ops</option></select>
+          <button type="button" class="coss-btn coss-btn--primary coss-btn--sm">连接终端</button>
+        </div>
+      </article>
+
+      <article class="m-host-card" data-dc-id="mobile-card-3">
+        <div class="m-host-card__top">
+          <div>
+            <div class="cell-title">batch-gpu-node-07</div>
+            <div class="cell-mono">host-407</div>
+          </div>
+          <span class="coss-badge coss-badge--neutral"><span class="coss-badge__dot"></span>offline</span>
+        </div>
+        <div class="chip-list">
+          <span class="coss-chip"><span class="coss-chip__k">env=</span>prod</span>
+          <span class="coss-chip"><span class="coss-chip__k">gpu=</span>h100</span>
+        </div>
+        <div class="m-host-card__bottom">
+          <select class="coss-select"><option>ops</option></select>
+          <button type="button" class="coss-btn coss-btn--sm" disabled>连接终端</button>
+        </div>
+      </article>
+    </main>
+
+    <!-- Mobile Drawer Overlay (open initially so user sees mobile sidebar + underlying card list; click backdrop to close) -->
+    <div class="m-backdrop" id="drawer-backdrop" data-dc-id="mobile-drawer-backdrop"></div>
+    <aside class="m-drawer" id="mobile-drawer" data-dc-id="mobile-sidebar-drawer">
+      <div class="sidebar-brand">
+        <span class="sidebar-brand__mark">Os</span>
+        <span class="sidebar-brand__name">Osmium</span>
+        <button type="button" class="icon-btn" id="close-drawer-btn" style="margin-left: auto;" aria-label="关闭抽屉">×</button>
+      </div>
+      <div class="sidebar-section-label">控制台</div>
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item nav-item--active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <span>设备</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>
+          <span>会话</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+          <span>用户</span>
+        </button>
+        <button type="button" class="nav-item nav-item--group-open">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle></svg>
+          <span>设置</span>
+        </button>
+        <div class="nav-tree">
+          <button type="button" class="nav-subitem"><span>工作区</span></button>
+          <button type="button" class="nav-subitem"><span>外观</span></button>
+          <button type="button" class="nav-subitem"><span>访问与安全</span></button>
+          <button type="button" class="nav-subitem"><span>账号</span></button>
+        </div>
+      </nav>
+      <div class="sidebar-footer">
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          <span>退出登录</span>
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    (function () {
+      const drawer = document.getElementById("mobile-drawer");
+      const backdrop = document.getElementById("drawer-backdrop");
+      let open = true;
+      function toggle(next) {
+        open = typeof next === "boolean" ? next : !open;
+        drawer.style.display = open ? "flex" : "none";
+        backdrop.style.display = open ? "block" : "none";
+      }
+      backdrop.addEventListener("click", () => toggle(false));
+      document.getElementById("close-drawer-btn").addEventListener("click", () => toggle(false));
+      document.getElementById("open-drawer-btn").addEventListener("click", () => toggle(true));
+      document.getElementById("preview-cards-btn").addEventListener("click", () => toggle());
+    })();
+  </script>
+</body>
+</html>

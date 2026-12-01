@@ -35,25 +35,26 @@ func randomString(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-const callbackPageStyle = `:root{--bg:#101418;--surface:#161c22;--surface-alt:#18212a;--fg:#d8e0e7;--muted:#8c9aa8;--line:#273340;--ok:#67c58f;--bad:#ff8b8b;--font-sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+const callbackPageStyle = `:root{--sidebar-bg:#f8f8fa;--bg:#ffffff;--surface:#ffffff;--surface-alt:#f4f4f5;--fg:#09090b;--muted:#71717a;--line:#e4e4e7;--ok:#047857;--ok-bg:#ecfdf5;--ok-border:#a7f3d0;--bad:#be123c;--bad-bg:#fff1f2;--bad-border:#fecdd3;--card-shadow:0 12px 32px -12px rgba(9,9,11,.08);--font-sans:system-ui,-apple-system,BlinkMacSystemFont,"Inter","PingFang SC","Segoe UI",sans-serif;--font-mono:ui-monospace,SFMono-Regular,"Geist Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--sidebar-bg:#0e0e11;--bg:#101418;--surface:#18181c;--surface-alt:#101013;--fg:#f4f4f5;--muted:#8b8b95;--line:#26262c;--ok:#6ee7b7;--ok-bg:rgba(16,185,129,.12);--ok-border:rgba(16,185,129,.28);--bad:#fda4af;--bad-bg:rgba(244,63,94,.12);--bad-border:rgba(244,63,94,.3);--card-shadow:0 16px 40px -12px rgba(0,0,0,.5)}}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--font-sans)}
+body{background:var(--sidebar-bg);color:var(--fg);font:14px/1.5 var(--font-sans);-webkit-font-smoothing:antialiased}
 .app-shell{display:flex;flex-direction:column;min-height:100%}
-.topbar{align-items:center;background:var(--surface);border-bottom:1px solid var(--line);display:flex;gap:12px;padding:10px 18px}
-.topbar__brand{color:var(--fg);font-family:var(--font-mono);font-size:15px;font-weight:700;letter-spacing:.02em}
-.topbar__tag{background:var(--surface-alt);border:1px solid var(--line);border-radius:4px;color:var(--muted);font-family:var(--font-mono);font-size:12px;padding:1px 6px}
+.topbar{align-items:center;background:var(--surface);border-bottom:1px solid var(--line);display:flex;gap:10px;padding:11px 20px}
+.topbar__brand{color:var(--fg);font-family:var(--font-mono);font-size:15px;font-weight:600;letter-spacing:-.01em}
+.topbar__tag{background:var(--surface-alt);border:1px solid var(--line);border-radius:5px;color:var(--muted);font-family:var(--font-mono);font-size:11.5px;padding:1px 6px}
 .page-main{display:grid;flex:1 1 auto;min-height:68vh;padding:24px 18px;place-items:center}
-.cli-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;max-width:440px;padding:24px;width:100%}
-.status-pill{align-items:center;border-radius:4px;display:inline-flex;font-family:var(--font-mono);font-size:12px;gap:6px;margin-bottom:12px;padding:2px 8px}
+.cli-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--card-shadow);max-width:440px;padding:24px;width:100%}
+.status-pill{align-items:center;border-radius:6px;display:inline-flex;font-family:var(--font-mono);font-size:11.5px;font-weight:500;gap:6px;margin-bottom:12px;padding:2px 8px}
 .status-pill__dot{border-radius:999px;height:6px;width:6px}
-.status-pill--ok{background:#16211d;border:1px solid #294236;color:var(--ok)}
-.status-pill--ok .status-pill__dot{background:var(--ok)}
-.status-pill--bad{background:#271b1d;border:1px solid #573138;color:var(--bad)}
-.status-pill--bad .status-pill__dot{background:var(--bad)}
-.cli-card h1{font-family:var(--font-mono);font-size:19px;margin:0 0 8px}
+.status-pill--ok{background:var(--ok-bg);border:1px solid var(--ok-border);color:var(--ok)}
+.status-pill--ok .status-pill__dot{background:#10b981}
+.status-pill--bad{background:var(--bad-bg);border:1px solid var(--bad-border);color:var(--bad)}
+.status-pill--bad .status-pill__dot{background:#f43f5e}
+.cli-card h1{font-size:18px;font-weight:600;letter-spacing:-.02em;margin:0 0 8px}
 .cli-card p{color:var(--muted);margin:0 0 16px}
-.banner-error{background:#271b1d;border:1px solid #573138;border-radius:6px;color:var(--bad);font-size:13px;margin-bottom:14px;padding:10px 12px}
-.cmd-block{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--fg);font-family:var(--font-mono);font-size:12px;padding:10px 12px}`
+.banner-error{background:var(--bad-bg);border:1px solid var(--bad-border);border-radius:8px;color:var(--bad);font-size:13px;margin-bottom:14px;padding:10px 12px}
+.cmd-block{background:var(--surface-alt);border:1px solid var(--line);border-radius:8px;color:var(--fg);font-family:var(--font-mono);font-size:12px;padding:10px 12px}`
 
 func renderCallbackPage(ok bool, msg string) string {
 	escaped := html.EscapeString(msg)

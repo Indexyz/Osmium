@@ -25,10 +25,11 @@ vi.mock("ghostty-web", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
 });
 
-describe("App", () => {
-  it("shows OIDC login view when unauthenticated", async () => {
+describe("App (coss ui + Sidebar)", () => {
+  it("shows coss OIDC login view when unauthenticated", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -44,7 +45,7 @@ describe("App", () => {
     expect(link).toHaveAttribute("href", "/auth/login");
   });
 
-  it("loads visible hosts, filters by policy labels/keyword/status and paginates", async () => {
+  it("renders sidebar navigation, filters/paginates hosts, switches theme, and hides admin items for non-admins", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/v1/me") {
@@ -53,6 +54,8 @@ describe("App", () => {
             user: { id: "u-alice", issuer: "dev", subject: "alice", display_name: "Alice" },
             is_admin: false,
             csrf_token: "csrf-tok",
+            scope: "prod",
+            policy_revision: 4,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
@@ -109,7 +112,11 @@ describe("App", () => {
     expect(await screen.findByText("prod-web-1")).toBeInTheDocument();
     expect(screen.getByText("prod-db-1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "仅 CLI 直连" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /direct/ })).not.toBeInTheDocument();
+
+    // Non-admin does not see admin-only sidebar items (用户 / 访问与安全), nor redundant Agent item.
+    expect(screen.queryByRole("button", { name: "Agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "用户" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "访问与安全" })).not.toBeInTheDocument();
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText(/共 2 台匹配主机/)).toBeInTheDocument();
 
@@ -128,7 +135,7 @@ describe("App", () => {
     // Filter by labels + keyword.
     const filterInput = screen.getByPlaceholderText(/label 过滤/);
     fireEvent.change(filterInput, { target: { value: "env=prod role=web prod-1" } });
-    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    fireEvent.click(screen.getByRole("button", { name: "查询" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -136,5 +143,101 @@ describe("App", () => {
         expect.anything()
       )
     );
+
+    // Navigate to 设置 -> 外观 and switch to dark theme.
+    fireEvent.click(screen.getByRole("button", { name: "外观" }));
+    expect(await screen.findByText("外观与主题")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /深色模式/ }));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("shows admin navigation (用户 & 访问与安全) and inline Agent mux telemetry for admins", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/me") {
+        return new Response(
+          JSON.stringify({
+            user: { id: "u-admin", issuer: "dev", subject: "admin", display_name: "Admin User" },
+            is_admin: true,
+            csrf_token: "csrf-admin",
+            scope: "prod",
+            policy_revision: 7,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.startsWith("/api/v1/hosts")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "host-123",
+                display_name: "prod-web-1",
+                status: "ready",
+                policy_labels: { env: "prod" },
+                allowed_login_users: ["deploy"],
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.startsWith("/api/v1/admin/agents")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                agent_id: "agent-123",
+                host_id: "host-123",
+                connection_epoch: 1,
+                data_ready: true,
+                mux_active: true,
+                agent_version: "0.2.0",
+                connected_at: "2026-12-01T00:00:00Z",
+                streams: 2,
+                pending_streams: 0,
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url === "/api/v1/admin/grants") {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "ops-prod",
+                subjects: [{ group: "ops" }],
+                hosts: { labels: { env: "prod" } },
+                logins: ["ops"],
+              },
+            ],
+            scope: "prod",
+            policy_revision: 7,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url === "/api/v1/admin/cli-tokens") {
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    expect(await screen.findByText("prod-web-1")).toBeInTheDocument();
+    expect(await screen.findByText("mux 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "用户" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "访问与安全" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "用户" }));
+    expect(await screen.findByText("ops-prod")).toBeInTheDocument();
   });
 });

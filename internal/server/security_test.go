@@ -225,6 +225,16 @@ func TestHealthzAndAdminRevocationAndDisabledUser(t *testing.T) {
 		t.Fatalf("unexpected token list: %+v", tokList.Items)
 	}
 
+	// Non-admin cannot read admin grants; admin can.
+	if r, _ := aliceC.Get(f.web.URL + "/api/v1/admin/grants"); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-admin GET /api/v1/admin/grants: %d, want 403", r.StatusCode)
+	}
+	if r, err := adminC.Get(f.web.URL + "/api/v1/admin/grants"); err != nil || r.StatusCode != http.StatusOK {
+		t.Fatalf("admin GET /api/v1/admin/grants: %v %v", r, err)
+	} else {
+		r.Body.Close()
+	}
+
 	// Admin revokes CLI token by ID (requires CSRF).
 	reqNoCSRF, _ := http.NewRequest(http.MethodPost, f.web.URL+"/api/v1/admin/cli-tokens/"+tokList.Items[0].ID+"/revoke", nil)
 	if r, _ := adminC.Do(reqNoCSRF); r.StatusCode != http.StatusForbidden {

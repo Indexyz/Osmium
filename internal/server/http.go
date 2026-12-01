@@ -73,6 +73,7 @@ func (s *Server) WebHandler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/users/{user_id}/revoke", s.authed(s.csrf(s.adminRevokeUser)))
 	mux.HandleFunc("PUT /api/v1/admin/hosts/{host_id}", s.authed(s.csrf(s.adminUpsertHost)))
 	mux.HandleFunc("DELETE /api/v1/admin/hosts/{host_id}", s.authed(s.csrf(s.adminDeleteHost)))
+	mux.HandleFunc("GET /api/v1/admin/grants", s.authed(s.adminListGrants))
 	mux.HandleFunc("PUT /api/v1/admin/grants/{grant_id}", s.authed(s.csrf(s.adminUpsertGrant)))
 	mux.HandleFunc("DELETE /api/v1/admin/grants/{grant_id}", s.authed(s.csrf(s.adminDeleteGrant)))
 	mux.HandleFunc("GET /api/v1/admin/cert-roles", s.authed(s.adminListCertRoles))
@@ -208,7 +209,13 @@ func (s *Server) originAllowed(r *http.Request, optional bool) bool {
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
-	out := map[string]any{"user": rc.user, "is_admin": rc.subject.IsAdmin}
+	snap := s.Store.Current()
+	out := map[string]any{
+		"user":            rc.user,
+		"is_admin":        rc.subject.IsAdmin,
+		"scope":           snap.Scope,
+		"policy_revision": snap.Revision,
+	}
 	if rc.web != nil {
 		out["csrf_token"] = rc.web.CSRF
 	}
@@ -535,6 +542,23 @@ func (s *Server) adminDeleteHost(w http.ResponseWriter, r *http.Request, rc *req
 		Action: "admin.host_delete", Result: "ok", Target: hostID, Revision: snap.Revision,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": hostID, "policy_revision": snap.Revision})
+}
+
+func (s *Server) adminListGrants(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
+	if !rc.subject.IsAdmin {
+		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "admin only")
+		return
+	}
+	snap := s.Store.Current()
+	grants := snap.Document().Grants
+	if grants == nil {
+		grants = []authz.Grant{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":           grants,
+		"scope":           snap.Scope,
+		"policy_revision": snap.Revision,
+	})
 }
 
 func (s *Server) adminUpsertGrant(w http.ResponseWriter, r *http.Request, rc *reqCtx) {

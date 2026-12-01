@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium 控制台 · 用户授权与一键吊销</title>
+  <link rel="stylesheet" href="coss.css" />
+  <style>
+    .coss-sidebar { width: var(--sidebar-width); flex-basis: var(--sidebar-width); }
+    .coss-inset { border-radius: var(--radius-inset); }
+    .coss-frame { border-radius: var(--radius-frame); }
+    .nav-item { border-radius: var(--radius-pill); }
+    .section-gap { margin-top: 20px; }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div class="coss-shell" data-dc-id="users-shell">
+    <aside class="coss-sidebar" data-dc-id="users-sidebar">
+      <div class="sidebar-brand">
+        <span class="sidebar-brand__mark">Os</span>
+        <span class="sidebar-brand__name">Osmium</span>
+        <span class="sidebar-brand__scope">prod</span>
+      </div>
+      <div class="sidebar-section-label">控制台</div>
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <span>设备</span><span class="nav-item__count">18</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>
+          <span>会话</span><span class="nav-item__count">3</span>
+        </button>
+        <button type="button" class="nav-item nav-item--active" data-dc-id="users-nav-active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <span>用户</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <span class="sidebar-user__avatar">AC</span>
+          <div class="sidebar-user__meta">
+            <span class="sidebar-user__name">Alice Chen</span>
+            <span class="sidebar-user__role">管理员</span>
+          </div>
+        </div>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          <span>退出登录</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="coss-inset" data-dc-id="users-inset">
+      <header class="inset-header">
+        <nav class="breadcrumb">
+          <span class="breadcrumb__muted">控制台</span>
+          <span class="breadcrumb__muted">/</span>
+          <span class="breadcrumb__current">用户与访问授权</span>
+        </nav>
+        <div class="inset-header__right">
+          <button type="button" class="coss-btn coss-btn--danger coss-btn--sm" data-dc-id="btn-emergency-revoke">
+            一键吊销指定用户会话与凭证
+          </button>
+          <button type="button" class="coss-btn coss-btn--primary coss-btn--sm" data-dc-id="btn-add-grant">
+            + 新增授权规则 (Grant)
+          </button>
+        </div>
+      </header>
+
+      <div class="inset-body">
+        <div class="page-heading">
+          <div>
+            <h1 class="page-heading__title">访问授权与 CLI 令牌</h1>
+            <p class="page-heading__desc">
+              动态变更授权即时生效，无需重启目标主机 sshd；吊销或禁用用户将立即断开其活跃数据流并清除登录态。
+            </p>
+          </div>
+        </div>
+
+        <!-- Grants Frame -->
+        <section class="coss-frame" data-dc-id="grants-frame">
+          <div class="coss-frame__header">
+            <strong style="font-size: 13.5px; padding-left: 4px;">主机访问授权策略 (Grants)</strong>
+            <span class="cell-mono">PUT / DELETE /api/v1/admin/grants/{id}</span>
+          </div>
+          <div class="coss-frame__panel">
+            <table class="coss-table" data-dc-id="grants-table">
+              <thead>
+                <tr>
+                  <th>规则 ID</th>
+                  <th>授权主体 (OIDC Group / Subject)</th>
+                  <th>匹配设备选择器</th>
+                  <th>允许 Linux 账号</th>
+                  <th class="coss-table__right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="cell-title">ops-prod</td>
+                  <td><span class="coss-chip"><span class="coss-chip__k">group:</span>ops</span></td>
+                  <td><span class="coss-chip"><span class="coss-chip__k">env=</span>prod</span></td>
+                  <td class="cell-mono">ops</td>
+                  <td class="coss-table__right"><button type="button" class="coss-btn coss-btn--sm">编辑</button></td>
+                </tr>
+                <tr>
+                  <td class="cell-title">alice-deploy</td>
+                  <td><span class="coss-chip"><span class="coss-chip__k">sub:</span>alice-oidc-sub</span></td>
+                  <td><span class="coss-chip"><span class="coss-chip__k">id:</span>host-123</span></td>
+                  <td class="cell-mono">deploy, ops</td>
+                  <td class="coss-table__right"><button type="button" class="coss-btn coss-btn--sm">编辑</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Active CLI Tokens Frame -->
+        <section class="coss-frame section-gap" data-dc-id="cli-tokens-frame">
+          <div class="coss-frame__header">
+            <strong style="font-size: 13.5px; padding-left: 4px;">活跃 CLI Bearer 凭证（仅展示非机密元数据）</strong>
+            <span class="cell-mono">GET /api/v1/admin/cli-tokens</span>
+          </div>
+          <div class="coss-frame__panel">
+            <table class="coss-table" data-dc-id="cli-tokens-table">
+              <thead>
+                <tr>
+                  <th>Token ID</th>
+                  <th>归属用户</th>
+                  <th>签发时间</th>
+                  <th>到期时间</th>
+                  <th>最近使用</th>
+                  <th class="coss-table__right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="cell-mono">ct-8f91k2p4x</td>
+                  <td><span class="cell-title">Alice Chen</span> <span class="cell-mono">(u-7k9q2m4x)</span></td>
+                  <td class="cell-mono">16:40:28</td>
+                  <td class="cell-mono">次日 00:40:28</td>
+                  <td><span class="coss-badge coss-badge--ok">1 分钟前</span></td>
+                  <td class="coss-table__right">
+                    <button type="button" class="coss-btn coss-btn--danger coss-btn--sm" data-dc-id="btn-revoke-token-1">吊销</button>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="cell-mono">ct-3m72w9q1z</td>
+                  <td><span class="cell-title">Bob Lin</span> <span class="cell-mono">(u-2p8n4v1k)</span></td>
+                  <td class="cell-mono">14:12:05</td>
+                  <td class="cell-mono">22:12:05</td>
+                  <td><span class="coss-badge coss-badge--neutral">28 分钟前</span></td>
+                  <td class="coss-table__right">
+                    <button type="button" class="coss-btn coss-btn--danger coss-btn--sm">吊销</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

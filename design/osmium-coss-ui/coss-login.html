@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium · Web OIDC 登录 (coss ui)</title>
+  <link rel="stylesheet" href="coss.css" />
+  <style>
+    .login-canvas {
+      background: var(--sidebar-bg);
+      background-image: radial-gradient(var(--border) 1px, transparent 1px);
+      background-size: 20px 20px;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .login-topbar {
+      align-items: center;
+      display: flex;
+      justify-content: space-between;
+      padding: 18px 28px;
+    }
+
+    .login-center {
+      display: grid;
+      flex: 1 1 auto;
+      padding: 24px;
+      place-items: center;
+    }
+
+    .login-frame {
+      background: var(--frame-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 12px 32px -12px rgba(9, 9, 11, 0.08);
+      max-width: 404px;
+      padding: 5px;
+      width: 100%;
+    }
+
+    .login-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px 26px 24px;
+    }
+
+    .login-mark {
+      align-items: center;
+      background: var(--fg);
+      border-radius: 10px;
+      box-shadow: var(--btn-primary-shadow);
+      color: var(--bg);
+      display: inline-flex;
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      height: 36px;
+      justify-content: center;
+      margin-bottom: 16px;
+      width: 36px;
+    }
+
+    .login-title {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0 0 6px;
+    }
+
+    .login-sub {
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.55;
+      margin: 0 0 22px;
+    }
+
+    .login-cta {
+      height: 38px;
+      width: 100%;
+    }
+
+    .login-foot {
+      align-items: center;
+      color: var(--muted);
+      display: flex;
+      font-size: 12px;
+      justify-content: space-between;
+      padding: 10px 14px 6px;
+    }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div class="login-canvas" data-dc-id="coss-login-page">
+    <header class="login-topbar" data-dc-id="coss-login-topbar">
+      <div style="display: flex; align-items: center; gap: 9px;">
+        <span class="sidebar-brand__mark">Os</span>
+        <span class="sidebar-brand__name">Osmium</span>
+      </div>
+      <button
+        type="button"
+        class="coss-btn coss-btn--sm"
+        data-dc-id="coss-login-theme-btn"
+        onclick="document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark')"
+      >
+        切换浅色 / 深色
+      </button>
+    </header>
+
+    <main class="login-center">
+      <div class="login-frame" data-dc-id="coss-login-frame">
+        <div class="login-panel" data-dc-id="coss-login-card">
+          <div class="login-mark" data-dc-id="coss-login-logo">Os</div>
+          <h1 class="login-title" data-dc-id="coss-login-title">登录 Osmium 控制台</h1>
+          <p class="login-sub" data-dc-id="coss-login-subtitle">
+            使用组织统一身份（OpenID Connect）认证，按策略访问已授权主机的短期证书 Web SSH 终端。
+          </p>
+          <a
+            href="#oidc"
+            class="coss-btn coss-btn--primary login-cta"
+            data-dc-id="coss-login-cta"
+            onclick="event.preventDefault(); this.textContent='正在跳转组织 OIDC 认证…';"
+          >
+            使用 OIDC 身份登录
+          </a>
+        </div>
+        <div class="login-foot" data-dc-id="coss-login-footer">
+          <span>60s Ephemeral SSH Cert</span>
+          <span class="cell-mono">mTLS + Host CA</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "nextNumber": 2,
+  "comments": [
+    {
+      "id": "c-125d90416f13",
+      "number": 1,
+      "body": "agent 就是设备吧，就先不做单独的页面了",
+      "anchor": {
+        "artboardId": "view-agents",
+        "dcId": "agents-nav-active",
+        "path": "body > div:nth-of-type(1) > aside:nth-of-type(1) > nav:nth-of-type(1) > button:nth-of-type(3)",
+        "tag": "button",
+        "text": "Agent 14",
+        "html": "<button type=\"button\" class=\"nav-item nav-item--active\" data-dc-id=\"agents-nav-active\">\n          <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 8V4H8\"></path><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"></rect><path d=\"M2 14h2\"></path><path d=\"M20 14h2\"></path><path d=\"M15 13v2\"></path><path d=\"M9 13v2\"></path></svg>\n          <span>Agent</span><span class=\"nav-item__count\">14</span>\n        </button>",
+        "rect": {
+          "x": 12,
+          "y": 168,
+          "width": 224,
+          "height": 37
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796117193439,
+      "sentAt": 1796117389210,
+      "resolvedAt": 1796117587121,
+      "resolution": "已在全部画板侧栏中移除独立的 Agent 菜单项，将隧道/smux 流状态合并展示于「设备」目录，并将该子页画板改为「活跃会话」管理页。"
+    }
+  ]
+}
