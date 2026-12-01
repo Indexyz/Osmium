@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>授权 osmium CLI · 方案 A（极简对齐卡片）</title>
+  <style>
+    :root {
+      --bg: #101418;
+      --surface: #161c22;
+      --surface-alt: #18212a;
+      --fg: #d8e0e7;
+      --muted: #8c9aa8;
+      --line: #273340;
+      --line-strong: #354657;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --ok: #67c58f;
+      --warn: #d4a85f;
+      --info: #8da8ff;
+      --bad: #ff8b8b;
+      --danger-bg: #3b1e23;
+      --danger-border: #6b343e;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --font-size-base: 14px;
+      --radius-card: 8px;
+      --radius-control: 5px;
+      --cell-pad-y: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font: var(--font-size-base)/1.5 var(--font-sans);
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+
+    .topbar {
+      align-items: center;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      gap: 12px;
+      padding: 10px 18px;
+    }
+
+    .topbar__brand {
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 15px;
+      letter-spacing: 0.02em;
+      text-decoration: none;
+    }
+
+    .topbar__who {
+      color: var(--muted);
+      font-size: 13px;
+      margin-left: auto;
+    }
+
+    .page-main {
+      flex: 1 1 auto;
+      margin: 0 auto;
+      max-width: 1120px;
+      padding: 20px 18px;
+      width: 100%;
+    }
+
+    .cli-shell {
+      display: grid;
+      min-height: 64vh;
+      place-items: center;
+    }
+
+    .cli-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
+      max-width: 420px;
+      padding: 28px 24px;
+      width: 100%;
+    }
+
+    .cli-badge {
+      align-items: center;
+      background: var(--surface-alt);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      color: var(--info);
+      display: inline-flex;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      gap: 6px;
+      margin-bottom: 12px;
+      padding: 2px 8px;
+    }
+
+    .cli-badge__dot {
+      background: var(--info);
+      border-radius: 999px;
+      height: 6px;
+      width: 6px;
+    }
+
+    .cli-badge--ok {
+      color: var(--ok);
+    }
+
+    .cli-badge--ok .cli-badge__dot {
+      background: var(--ok);
+    }
+
+    .cli-card__title {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      margin: 0 0 10px;
+    }
+
+    .cli-card__desc {
+      color: var(--fg);
+      margin: 0 0 14px;
+    }
+
+    .cli-cmd-box {
+      align-items: center;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      display: flex;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+    }
+
+    .cli-cmd-box code {
+      color: var(--fg);
+      font-family: inherit;
+    }
+
+    .cli-cmd-box__meta {
+      color: var(--muted);
+    }
+
+    .cli-card__hint {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 0 0 22px;
+    }
+
+    .cli-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius-control);
+      color: var(--fg);
+      cursor: pointer;
+      display: inline-flex;
+      font: inherit;
+      justify-content: center;
+      padding: 7px 14px;
+      text-decoration: none;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .btn:hover {
+      background: var(--surface-alt);
+    }
+
+    .btn--primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      flex: 1 1 auto;
+      font-weight: 500;
+    }
+
+    .btn--primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--info);
+      outline-offset: 1px;
+    }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div class="app-shell" data-dc-id="cli-auth-shell">
+    <header class="topbar" data-dc-id="cli-auth-topbar">
+      <a class="topbar__brand" href="#home" onclick="event.preventDefault();" data-dc-id="cli-auth-brand">Osmium</a>
+      <span class="topbar__who" data-dc-id="cli-auth-session">当前登录：Alice Chen</span>
+    </header>
+
+    <main class="page-main" data-dc-id="cli-auth-page">
+      <section class="cli-shell">
+        <div class="cli-card" id="cli-card" data-dc-id="cli-auth-card">
+          <div id="cli-confirm-view" data-dc-id="cli-auth-body">
+            <span class="cli-badge" data-dc-id="cli-auth-badge">
+              <span class="cli-badge__dot" aria-hidden="true"></span>
+              CLI · PKCE S256
+            </span>
+            <h1 class="cli-card__title" data-dc-id="cli-auth-title">授权 osmium CLI</h1>
+            <p class="cli-card__desc" data-dc-id="cli-auth-prompt">
+              本机的 osmium CLI 请求以 <strong data-dc-id="cli-auth-user">Alice Chen</strong> 的身份登录。
+            </p>
+
+            <div class="cli-cmd-box" data-dc-id="cli-auth-cmd-box">
+              <code data-dc-id="cli-auth-cmd">$ osmium login</code>
+              <span class="cli-cmd-box__meta" data-dc-id="cli-auth-loopback">127.0.0.1:54321</span>
+            </div>
+
+            <p class="cli-card__hint" data-dc-id="cli-auth-hint">
+              只有在你刚刚于本机终端运行了上述命令时才应该授权；授权码仅单次有效且只发往本机回环地址。
+            </p>
+
+            <form
+              method="post"
+              action="/auth/cli"
+              data-dc-id="cli-auth-form"
+              onsubmit="event.preventDefault(); document.getElementById('cli-confirm-view').style.display='none'; document.getElementById('cli-done-view').style.display='block';"
+            >
+              <input type="hidden" name="csrf" value="preview-csrf" />
+              <input type="hidden" name="port" value="54321" />
+              <input type="hidden" name="state" value="preview_state_token_1234" />
+              <input type="hidden" name="code_challenge" value="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" />
+              <div class="cli-actions" data-dc-id="cli-auth-actions">
+                <button type="submit" class="btn btn--primary" data-dc-id="cli-auth-submit">授权登录</button>
+                <a href="#cancel" class="btn" onclick="event.preventDefault();" data-dc-id="cli-auth-cancel">取消</a>
+              </div>
+            </form>
+          </div>
+
+          <div id="cli-done-view" style="display: none;" data-dc-id="cli-auth-done">
+            <span class="cli-badge cli-badge--ok">
+              <span class="cli-badge__dot" aria-hidden="true"></span>
+              已重定向至本机回调
+            </span>
+            <h1 class="cli-card__title">登录成功</h1>
+            <p class="cli-card__desc">
+              CLI 凭证已完成交换，现在可以安全关闭此页面回到终端。
+            </p>
+            <div class="cli-cmd-box">
+              <code>$ osmium ssh deploy@prod-web-1</code>
+            </div>
+            <div class="cli-actions" style="margin-top: 18px;">
+              <button
+                type="button"
+                class="btn"
+                style="width: 100%;"
+                onclick="document.getElementById('cli-done-view').style.display='none'; document.getElementById('cli-confirm-view').style.display='block';"
+              >
+                返回授权预览
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

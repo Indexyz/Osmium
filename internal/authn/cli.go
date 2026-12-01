@@ -85,31 +85,156 @@ func parseCLIParams(get func(string) string) (cliParams, bool) {
 	return p, true
 }
 
-const cliPageHead = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>授权 osmium CLI</title>
-<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.6}
-button{font-size:1rem;padding:.5rem 1.2rem}code{background:#eee;padding:0 .3em}</style></head>
-<body>
-<h1>授权 osmium CLI</h1>
-`
+const cliPageStyle = `:root{--bg:#101418;--surface:#161c22;--surface-alt:#18212a;--fg:#d8e0e7;--muted:#8c9aa8;--line:#273340;--line-strong:#354657;--primary:#3b82f6;--primary-hover:#2563eb;--ok:#67c58f;--warn:#d4a85f;--info:#8da8ff;--bad:#ff8b8b;--font-sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--font-sans)}
+.app-shell{display:flex;flex-direction:column;min-height:100%}
+.topbar{align-items:center;background:var(--surface);border-bottom:1px solid var(--line);display:flex;gap:12px;padding:10px 18px}
+.topbar__brand{color:var(--fg);font-family:var(--font-mono);font-size:15px;font-weight:700;letter-spacing:.02em;text-decoration:none}
+.topbar__tag{background:var(--surface-alt);border:1px solid var(--line);border-radius:4px;color:var(--muted);font-family:var(--font-mono);font-size:12px;padding:1px 6px}
+.topbar__who{color:var(--muted);font-size:13px;margin-left:auto}
+.page-main{flex:1 1 auto;margin:0 auto;max-width:1120px;padding:24px 18px;width:100%}
+.verify-shell{display:grid;min-height:68vh;place-items:center}
+.verify-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;max-width:496px;overflow:hidden;width:100%}
+.verify-card--narrow{max-width:440px;padding:24px}
+.verify-card__head{align-items:flex-start;border-bottom:1px solid var(--line);display:flex;gap:14px;padding:22px 24px 18px}
+.verify-icon{align-items:center;background:var(--surface-alt);border:1px solid var(--line-strong);border-radius:8px;color:var(--info);display:flex;flex:0 0 auto;height:40px;justify-content:center;width:40px}
+.verify-card__title{font-family:var(--font-mono);font-size:19px;margin:0 0 4px}
+.verify-card__subtitle{color:var(--muted);font-size:13px;margin:0}
+.verify-card__body{padding:20px 24px 24px}
+.kv-panel{background:var(--bg);border:1px solid var(--line);border-radius:6px;margin-bottom:16px}
+.kv-row{align-items:baseline;border-bottom:1px solid var(--line);display:grid;gap:12px;grid-template-columns:112px 1fr;padding:9px 14px}
+.kv-row:last-child{border-bottom:none}
+.kv-key{color:var(--muted);font-size:12px}
+.kv-val{color:var(--fg);font-size:13px;min-width:0;overflow-wrap:anywhere}
+.kv-val--mono{font-family:var(--font-mono);font-size:12px}
+.kv-sub{color:var(--muted);font-family:var(--font-mono);font-size:11px;margin-left:6px}
+.pill-ok{align-items:center;color:var(--ok);display:inline-flex;font-family:var(--font-mono);font-size:12px;gap:5px}
+.pill-ok::before{background:var(--ok);border-radius:999px;content:"";height:6px;width:6px}
+.warn-box{background:#211d15;border:1px solid #4c3f26;border-radius:6px;color:var(--warn);font-size:13px;line-height:1.55;margin-bottom:20px;padding:10px 12px}
+.warn-box code,p code{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:4px;color:var(--fg);font-family:var(--font-mono);font-size:12px;padding:1px 5px}
+.status-pill{align-items:center;border-radius:4px;display:inline-flex;font-family:var(--font-mono);font-size:12px;gap:6px;margin-bottom:12px;padding:2px 8px}
+.status-pill__dot{border-radius:999px;height:6px;width:6px}
+.status-pill--bad{background:#271b1d;border:1px solid #573138;color:var(--bad)}
+.status-pill--bad .status-pill__dot{background:var(--bad)}
+.status-pill--warn{background:#211f1b;border:1px solid #494235;color:var(--warn)}
+.status-pill--warn .status-pill__dot{background:var(--warn)}
+.banner-error{background:#271b1d;border:1px solid #573138;border-radius:6px;color:var(--bad);font-size:13px;margin:10px 0 14px;padding:10px 12px}
+.cmd-block{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--fg);font-family:var(--font-mono);font-size:12px;margin-bottom:16px;padding:10px 12px}
+.state-desc{color:var(--muted);margin:0 0 16px}
+.verify-actions{display:flex;gap:10px}
+.btn{align-items:center;background:var(--surface);border:1px solid var(--line-strong);border-radius:5px;color:var(--fg);cursor:pointer;display:inline-flex;font:inherit;justify-content:center;padding:8px 14px;text-decoration:none;transition:background-color 120ms ease,border-color 120ms ease}
+.btn:hover{background:var(--surface-alt)}
+.btn--primary{background:var(--primary);border-color:var(--primary);color:#fff;flex:1 1 auto;font-weight:500}
+.btn--primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+.btn--full{width:100%}
+.btn:focus-visible{outline:2px solid var(--info);outline-offset:1px}`
 
-const cliPageTail = `</body></html>`
-
-func writeCLIPage(w io.Writer, body string) {
-	_, _ = io.WriteString(w, cliPageHead+body+cliPageTail)
+func formatShortDuration(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	d = d.Round(time.Second)
+	var b strings.Builder
+	if h := d / time.Hour; h > 0 {
+		b.WriteString(strconv.FormatInt(int64(h), 10))
+		b.WriteByte('h')
+		d -= h * time.Hour
+	}
+	if m := d / time.Minute; m > 0 {
+		b.WriteString(strconv.FormatInt(int64(m), 10))
+		b.WriteByte('m')
+		d -= m * time.Minute
+	}
+	if s := d / time.Second; s > 0 || b.Len() == 0 {
+		b.WriteString(strconv.FormatInt(int64(s), 10))
+		b.WriteByte('s')
+	}
+	return b.String()
 }
 
-func cliMessage(msg string) string { return "<p>" + html.EscapeString(msg) + "</p>\n" }
+func writeCLIPage(w io.Writer, sessionUser, cardHTML string) {
+	who := ""
+	if sessionUser != "" {
+		who = `<span class="topbar__who">` + html.EscapeString(sessionUser) + `（已验证 Web 会话）</span>`
+	}
+	_, _ = io.WriteString(w, `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>授权 osmium CLI</title>
+<style>`+cliPageStyle+`</style></head>
+<body>
+<div class="app-shell">
+<header class="topbar">
+<a class="topbar__brand" href="/">Osmium</a>
+<span class="topbar__tag">/auth/cli</span>`+who+`
+</header>
+<main class="page-main"><section class="verify-shell">`+cardHTML+`</section></main>
+</div>
+</body></html>`)
+}
+
+func cliMessage(msg string) string {
+	return `<div class="verify-card verify-card--narrow">` +
+		`<span class="status-pill status-pill--bad"><span class="status-pill__dot" aria-hidden="true"></span>HTTP 400 · INVALID_REQUEST</span>` +
+		`<h1 class="verify-card__title">授权请求无效</h1>` +
+		`<div class="banner-error" role="alert">` + html.EscapeString(msg) + `</div>` +
+		`<div class="cmd-block">$ osmium login</div>` +
+		`<a class="btn btn--full" href="/">返回 Web 首页</a>` +
+		`</div>` + "\n"
+}
+
+func cliLoginRequired(msg string) string {
+	return `<div class="verify-card verify-card--narrow">` +
+		`<span class="status-pill status-pill--warn"><span class="status-pill__dot" aria-hidden="true"></span>需要 Web 会话认证</span>` +
+		`<h1 class="verify-card__title">请先登录 Osmium</h1>` +
+		`<p class="state-desc">` + html.EscapeString(msg) + `</p>` +
+		`<a class="btn btn--primary btn--full" href="/">前往 Web 界面登录</a>` +
+		`</div>` + "\n"
+}
 
 func cliConfirm(user, csrf string, p cliParams) string {
-	input := func(name, value string) string {
-		return `<input type="hidden" name="` + name + `" value="` + html.EscapeString(value) + `">` + "\n"
+	return cliConfirmSession(User{DisplayName: user}, 0, csrf, p)
+}
+
+func cliConfirmSession(u User, ttl time.Duration, csrf string, p cliParams) string {
+	name := u.DisplayName
+	if name == "" {
+		name = u.ID
 	}
-	return "<p>本机的 osmium CLI 请求以 <strong>" + html.EscapeString(user) + "</strong> 的身份登录。只有在你刚刚运行了 <code>osmium login</code> 时才应该授权。</p>\n" +
+	input := func(k, v string) string {
+		return `<input type="hidden" name="` + k + `" value="` + html.EscapeString(v) + `">` + "\n"
+	}
+	userSub := ""
+	if u.ID != "" && u.ID != name {
+		userSub = `<span class="kv-sub">` + html.EscapeString(u.ID) + `</span>`
+	}
+	issuerRow := ""
+	if u.Issuer != "" {
+		issuerRow = `<div class="kv-row"><span class="kv-key">OIDC 发行方</span><span class="kv-val kv-val--mono">` + html.EscapeString(u.Issuer) + `</span></div>`
+	}
+	ttlSub := ""
+	if s := formatShortDuration(ttl); s != "" {
+		ttlSub = `<span class="kv-sub">Bearer 有效期 ` + html.EscapeString(s) + `</span>`
+	}
+	callbackURL := "http://127.0.0.1:" + strconv.Itoa(p.Port) + "/callback"
+
+	return `<div class="verify-card">` +
+		`<div class="verify-card__head">` +
+		`<div class="verify-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg></div>` +
+		`<div><h1 class="verify-card__title">授权 osmium CLI</h1><p class="verify-card__subtitle">本机命令行客户端请求获取与你当前身份绑定的 CLI 访问凭证</p></div>` +
+		`</div>` +
+		`<div class="verify-card__body">` +
+		`<div class="kv-panel">` +
+		`<div class="kv-row"><span class="kv-key">授权身份</span><span class="kv-val"><strong>` + html.EscapeString(name) + `</strong>` + userSub + `</span></div>` +
+		issuerRow +
+		`<div class="kv-row"><span class="kv-key">本机回环回调</span><span class="kv-val kv-val--mono">` + html.EscapeString(callbackURL) + `</span></div>` +
+		`<div class="kv-row"><span class="kv-key">校验与有效期</span><span class="kv-val"><span class="pill-ok">PKCE S256 已绑定</span>` + ttlSub + `</span></div>` +
+		`</div>` +
+		`<div class="warn-box" role="note">只有在你本人刚刚于本机终端运行了 <code>osmium login</code> 时才应该批准。若你并未发起此操作，请直接点击取消。</div>` +
 		`<form method="post" action="/auth/cli">` + "\n" +
 		input("csrf", csrf) + input("port", strconv.Itoa(p.Port)) + input("state", p.State) + input("code_challenge", p.Challenge) +
-		`<button type="submit">授权</button>` + "\n</form>\n"
+		`<div class="verify-actions"><button type="submit" class="btn btn--primary">批准并授权本机 CLI</button><a href="/" class="btn">取消返回</a></div>` +
+		"\n</form></div></div>\n"
 }
 
 // HandleCLIAuthorize shows the confirmation page (GET /auth/cli).
@@ -119,7 +244,7 @@ func (a *Authenticator) HandleCLIAuthorize(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if !ok {
 		w.WriteHeader(http.StatusBadRequest)
-		writeCLIPage(w, cliMessage("无效的 CLI 登录请求，请重新运行 osmium login。"))
+		writeCLIPage(w, "", cliMessage("无效的 CLI 登录请求，请重新运行 osmium login。"))
 		return
 	}
 	s, ok := a.Lookup(r)
@@ -129,14 +254,14 @@ func (a *Authenticator) HandleCLIAuthorize(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		w.WriteHeader(http.StatusUnauthorized)
-		writeCLIPage(w, cliMessage("请先在此浏览器中登录 Web 界面，然后重新运行 osmium login。"))
+		writeCLIPage(w, "", cliLoginRequired("请先在此浏览器中登录 Web 界面，然后重新运行 osmium login。"))
 		return
 	}
 	name := s.User.DisplayName
 	if name == "" {
 		name = s.User.ID
 	}
-	writeCLIPage(w, cliConfirm(name, s.CSRF, p))
+	writeCLIPage(w, name, cliConfirmSession(s.User, a.cfg.SessionTTL, s.CSRF, p))
 }
 
 // HandleCLIApprove issues a one-time code (POST /auth/cli). The caller must

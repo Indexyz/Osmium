@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>osmium CLI 登录全流程状态 · 回调成功与 400 / 401 异常态</title>
+  <style>
+    :root {
+      --bg: #101418;
+      --surface: #161c22;
+      --surface-alt: #18212a;
+      --fg: #d8e0e7;
+      --muted: #8c9aa8;
+      --line: #273340;
+      --line-strong: #354657;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --ok: #67c58f;
+      --warn: #d4a85f;
+      --info: #8da8ff;
+      --bad: #ff8b8b;
+      --danger-bg: #3b1e23;
+      --danger-border: #6b343e;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --font-size-base: 14px;
+      --radius-card: 8px;
+      --radius-control: 5px;
+      --cell-pad-y: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font: var(--font-size-base)/1.5 var(--font-sans);
+    }
+
+    .topbar {
+      align-items: center;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      gap: 12px;
+      padding: 10px 18px;
+    }
+
+    .topbar__brand {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .topbar__meta {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      margin-left: auto;
+    }
+
+    .states-wrap {
+      margin: 0 auto;
+      max-width: 1240px;
+      padding: 28px 24px 44px;
+    }
+
+    .states-header {
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 24px;
+      padding-bottom: 14px;
+    }
+
+    .states-header h1 {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      margin: 0 0 6px;
+    }
+
+    .states-header p {
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .states-grid {
+      display: grid;
+      gap: 20px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .state-panel {
+      background: var(--bg);
+      border: 1px dashed var(--line-strong);
+      border-radius: 10px;
+      padding: 20px;
+    }
+
+    .state-panel__caption {
+      align-items: center;
+      color: var(--muted);
+      display: flex;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+
+    .cli-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
+      margin: 0 auto;
+      max-width: 440px;
+      padding: 24px;
+      width: 100%;
+    }
+
+    .status-pill {
+      align-items: center;
+      background: var(--surface-alt);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      display: inline-flex;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      gap: 6px;
+      margin-bottom: 12px;
+      padding: 2px 8px;
+    }
+
+    .status-pill__dot {
+      border-radius: 999px;
+      height: 6px;
+      width: 6px;
+    }
+
+    .status-pill--ok {
+      border-color: #294236;
+      background: #16211d;
+      color: var(--ok);
+    }
+
+    .status-pill--ok .status-pill__dot {
+      background: var(--ok);
+    }
+
+    .status-pill--bad {
+      border-color: #573138;
+      background: #271b1d;
+      color: var(--bad);
+    }
+
+    .status-pill--bad .status-pill__dot {
+      background: var(--bad);
+    }
+
+    .status-pill--warn {
+      border-color: #494235;
+      background: #211f1b;
+      color: var(--warn);
+    }
+
+    .status-pill--warn .status-pill__dot {
+      background: var(--warn);
+    }
+
+    .cli-card h2 {
+      font-family: var(--font-mono);
+      font-size: 18px;
+      margin: 0 0 8px;
+    }
+
+    .cli-card p {
+      color: var(--muted);
+      margin: 0 0 16px;
+    }
+
+    .cmd-block {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 10px 12px;
+    }
+
+    .banner-error {
+      background: #271b1d;
+      border: 1px solid #573138;
+      border-radius: 6px;
+      color: var(--bad);
+      font-size: 13px;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+    }
+
+    .btn {
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius-control);
+      color: var(--fg);
+      cursor: pointer;
+      display: inline-flex;
+      font: inherit;
+      justify-content: center;
+      padding: 7px 14px;
+      text-decoration: none;
+      width: 100%;
+    }
+
+    .btn--primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      font-weight: 500;
+    }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <header class="topbar" data-dc-id="cli-states-topbar">
+    <span class="topbar__brand">Osmium</span>
+    <span class="topbar__meta">internal/authn/cli.go + internal/client/login.go 配套状态页</span>
+  </header>
+
+  <main class="states-wrap" data-dc-id="cli-states-main">
+    <section class="states-header" data-dc-id="cli-states-header">
+      <h1>osmium CLI 登录全链路配套状态页</h1>
+      <p>消除授权跳转后本机回环页与 400/401 异常页的白屏割裂感，保持与 Web 终端一致的深色视觉体验。</p>
+    </section>
+
+    <div class="states-grid">
+      <!-- State 1: Loopback Callback Success -->
+      <section class="state-panel" data-dc-id="state-callback-ok">
+        <div class="state-panel__caption">
+          <span>1. 本机回环成功页 (127.0.0.1:&lt;port&gt;/callback)</span>
+          <span>internal/client/login.go:78</span>
+        </div>
+        <div class="cli-card" data-dc-id="card-callback-ok">
+          <span class="status-pill status-pill--ok" data-dc-id="pill-callback-ok">
+            <span class="status-pill__dot"></span>
+            CLI 已完成授权
+          </span>
+          <h2>登录成功</h2>
+          <p>授权码已通过本机回环校验，可以安全关闭此页面回到终端继续操作。</p>
+          <div class="cmd-block" data-dc-id="cmd-callback-next">
+            $ osmium ssh deploy@prod-web-1
+          </div>
+        </div>
+      </section>
+
+      <!-- State 2: Loopback Callback Error -->
+      <section class="state-panel" data-dc-id="state-callback-err">
+        <div class="state-panel__caption">
+          <span>2. 本机回环校验失败 (127.0.0.1:&lt;port&gt;/callback · 400)</span>
+          <span>internal/client/login.go:75</span>
+        </div>
+        <div class="cli-card" data-dc-id="card-callback-err">
+          <span class="status-pill status-pill--bad" data-dc-id="pill-callback-err">
+            <span class="status-pill__dot"></span>
+            State 校验不匹配
+          </span>
+          <h2>无效的回调</h2>
+          <div class="banner-error">无效的回调，请重新运行 osmium login。</div>
+          <div class="cmd-block">$ osmium login</div>
+        </div>
+      </section>
+
+      <!-- State 3: Server /auth/cli 400 Invalid Params -->
+      <section class="state-panel" data-dc-id="state-server-400">
+        <div class="state-panel__caption">
+          <span>3. 服务端参数校验失败 (GET /auth/cli · 400)</span>
+          <span>internal/authn/cli.go:122</span>
+        </div>
+        <div class="cli-card" data-dc-id="card-server-400">
+          <span class="status-pill status-pill--bad" data-dc-id="pill-server-400">
+            <span class="status-pill__dot"></span>
+            HTTP 400 · INVALID_REQUEST
+          </span>
+          <h2>授权请求无效</h2>
+          <div class="banner-error">无效的 CLI 登录请求，请重新运行 osmium login。</div>
+          <div class="cmd-block">$ osmium login</div>
+        </div>
+      </section>
+
+      <!-- State 4: Server /auth/cli 401 Unauthenticated -->
+      <section class="state-panel" data-dc-id="state-server-401">
+        <div class="state-panel__caption">
+          <span>4. 未登录且无自动跳转时 (GET /auth/cli · 401)</span>
+          <span>internal/authn/cli.go:132</span>
+        </div>
+        <div class="cli-card" data-dc-id="card-server-401">
+          <span class="status-pill status-pill--warn" data-dc-id="pill-server-401">
+            <span class="status-pill__dot"></span>
+            需要 Web 会话认证
+          </span>
+          <h2>请先登录 Osmium</h2>
+          <p>请先在此浏览器中登录 Web 界面，然后重新运行 <code>osmium login</code>。</p>
+          <a href="#web-login" class="btn btn--primary" onclick="event.preventDefault();" data-dc-id="btn-goto-web-login">
+            前往 Web 界面登录
+          </a>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

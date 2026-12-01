@@ -255,6 +255,26 @@ func TestDirectHostAndCertRolePolicy(t *testing.T) {
 		t.Fatalf("unmatched user got role cert: %+v", bad)
 	}
 
+	// TunnelOnly pagination excludes direct-only hosts from Total/Cursor and normalizes offline both-mode status to "offline".
+	statusFn := func(h *Host) string {
+		if h.EffectiveMode() == ConnModeDirect || h.EffectiveMode() == ConnModeBoth {
+			return "direct"
+		}
+		return "ready"
+	}
+	p1 := snap.VisibleHostsPage(aliceOps, HostPageQuery{TunnelOnly: true, Limit: 1}, statusFn)
+	if p1.Total != 2 || len(p1.Items) != 1 || p1.Items[0].Host.ID != "both-1" || p1.Items[0].Status != "offline" || p1.NextCursor != "both-1" {
+		t.Fatalf("unexpected TunnelOnly page 1: %+v", p1)
+	}
+	p2 := snap.VisibleHostsPage(aliceOps, HostPageQuery{TunnelOnly: true, Cursor: p1.NextCursor, Limit: 1}, statusFn)
+	if p2.Total != 2 || len(p2.Items) != 1 || p2.Items[0].Host.ID != "tunnel-1" || p2.Items[0].Status != "ready" || p2.NextCursor != "" {
+		t.Fatalf("unexpected TunnelOnly page 2: %+v", p2)
+	}
+	pOff := snap.VisibleHostsPage(aliceOps, HostPageQuery{TunnelOnly: true, Status: "offline", Limit: 10}, statusFn)
+	if pOff.Total != 1 || len(pOff.Items) != 1 || pOff.Items[0].Host.ID != "both-1" {
+		t.Fatalf("offline filter in TunnelOnly mode missed both-1: %+v", pOff)
+	}
+
 	// Negative validation cases for direct hosts and cert_roles.
 	badDocs := []string{
 		// direct host missing ssh_address

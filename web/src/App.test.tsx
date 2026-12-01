@@ -87,11 +87,10 @@ describe("App", () => {
                 allowed_login_users: ["ops", "deploy"],
               },
               {
-                id: "host-direct-1",
-                display_name: "edge-db-1",
-                connection_mode: "direct",
-                ssh_address: "10.0.2.15:22",
-                status: "direct",
+                id: "host-both-offline",
+                display_name: "prod-db-1",
+                connection_mode: "both",
+                status: "offline",
                 policy_labels: { env: "prod", role: "db" },
                 allowed_login_users: ["ops"],
               },
@@ -108,8 +107,9 @@ describe("App", () => {
 
     render(<App />);
     expect(await screen.findByText("prod-web-1")).toBeInTheDocument();
-    expect(screen.getByText("edge-db-1")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "仅 CLI 直连" })).toBeDisabled();
+    expect(screen.getByText("prod-db-1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "仅 CLI 直连" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /direct/ })).not.toBeInTheDocument();
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText(/共 2 台匹配主机/)).toBeInTheDocument();
 
@@ -117,7 +117,10 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(await screen.findByText("prod-web-2")).toBeInTheDocument();
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/v1/hosts?cursor=c2", expect.anything())
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/hosts?mode=tunnel&cursor=c2",
+        expect.anything()
+      )
     );
     fireEvent.click(screen.getByRole("button", { name: "上一页" }));
     expect(await screen.findByText("prod-web-1")).toBeInTheDocument();
@@ -129,7 +132,7 @@ describe("App", () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/v1/hosts?label=env%3Dprod&label=role%3Dweb&q=prod-1",
+        "/api/v1/hosts?mode=tunnel&label=env%3Dprod&label=role%3Dweb&q=prod-1",
         expect.anything()
       )
     );

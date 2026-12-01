@@ -273,7 +273,24 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
 		writeError(w, r, http.StatusBadRequest, "INVALID_FILTER", "label filter must be key=value")
 		return
 	}
+	modeFilter := strings.TrimSpace(q.Get("mode"))
+	var tunnelOnly bool
+	switch modeFilter {
+	case "tunnel":
+		tunnelOnly = true
+	case "all":
+		tunnelOnly = false
+	case "":
+		tunnelOnly = !rc.bearer
+	default:
+		writeError(w, r, http.StatusBadRequest, "INVALID_FILTER", "mode must be tunnel or all")
+		return
+	}
 	statusFilter := strings.TrimSpace(q.Get("status"))
+	if tunnelOnly && statusFilter == "direct" {
+		writeError(w, r, http.StatusBadRequest, "INVALID_FILTER", "status direct is not valid in tunnel mode")
+		return
+	}
 	switch statusFilter {
 	case "", "ready", "direct", "offline", "disabled":
 	default:
@@ -302,21 +319,26 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
 
 	snap := s.Store.Current()
 	page := snap.VisibleHostsPage(rc.subject, authz.HostPageQuery{
-		Labels: filter,
-		Query:  searchQ,
-		Status: statusFilter,
-		Cursor: cursorID,
-		Limit:  limit,
+		Labels:     filter,
+		Query:      searchQ,
+		Status:     statusFilter,
+		TunnelOnly: tunnelOnly,
+		Cursor:     cursorID,
+		Limit:      limit,
 	}, s.Hub.Status)
 
 	items := make([]hostView, 0, len(page.Items))
 	for _, entry := range page.Items {
 		h := entry.Host
+		sshAddr := h.SSHAddress
+		if tunnelOnly {
+			sshAddr = ""
+		}
 		items = append(items, hostView{
 			ID:                h.ID,
 			DisplayName:       h.DisplayName,
 			ConnectionMode:    h.EffectiveMode(),
-			SSHAddress:        h.SSHAddress,
+			SSHAddress:        sshAddr,
 			Status:            entry.Status,
 			PolicyLabels:      h.PolicyLabels,
 			AllowedLoginUsers: entry.AllowedLogins,

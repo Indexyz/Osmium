@@ -223,12 +223,16 @@ func TestDirectCertsSecurityAndModes(t *testing.T) {
 		t.Fatalf("TTL not capped to role 2h: remaining=%s", rem)
 	}
 
-	// 8) GET /api/v1/hosts?status=direct & GET /api/v1/host-cas.
-	rHosts, err := aliceC.Get(f.web.URL + "/api/v1/hosts?status=direct")
+	// 8) CLI Bearer GET /api/v1/hosts?status=direct sees direct & offline both-mode hosts,
+	// whereas Web session GET /api/v1/hosts hides direct-only hosts from pagination/UI and reports offline both-mode as "offline".
+	reqCLIHosts, _ := http.NewRequest(http.MethodGet, f.web.URL+"/api/v1/hosts?status=direct", nil)
+	reqCLIHosts.Header.Set("Authorization", "Bearer "+tok)
+	rHosts, err := http.DefaultClient.Do(reqCLIHosts)
 	if err != nil || rHosts.StatusCode != http.StatusOK {
-		t.Fatalf("hosts?status=direct: %v %v", rHosts, err)
+		t.Fatalf("CLI hosts?status=direct: %v %v", rHosts, err)
 	}
 	var hostPage struct {
+		Total int `json:"total"`
 		Items []struct {
 			ID             string `json:"id"`
 			ConnectionMode string `json:"connection_mode"`
@@ -238,9 +242,29 @@ func TestDirectCertsSecurityAndModes(t *testing.T) {
 	}
 	_ = json.NewDecoder(rHosts.Body).Decode(&hostPage)
 	rHosts.Body.Close()
-	// Both direct-1 (direct) and both-1 (offline agent -> direct) show status=direct!
 	if len(hostPage.Items) != 2 {
-		t.Fatalf("expected 2 direct-status hosts, got %+v", hostPage.Items)
+		t.Fatalf("expected 2 direct-status hosts for CLI, got %+v", hostPage.Items)
+	}
+
+	rWebHosts, err := aliceC.Get(f.web.URL + "/api/v1/hosts")
+	if err != nil || rWebHosts.StatusCode != http.StatusOK {
+		t.Fatalf("Web GET /api/v1/hosts: %v %v", rWebHosts, err)
+	}
+	var webPage struct {
+		Total int `json:"total"`
+		Items []struct {
+			ID         string `json:"id"`
+			SSHAddress string `json:"ssh_address"`
+			Status     string `json:"status"`
+		} `json:"items"`
+	}
+	_ = json.NewDecoder(rWebHosts.Body).Decode(&webPage)
+	rWebHosts.Body.Close()
+	if webPage.Total != 2 || len(webPage.Items) != 2 || webPage.Items[0].ID != "both-1" || webPage.Items[0].Status != "offline" || webPage.Items[0].SSHAddress != "" || webPage.Items[1].ID != "tunnel-1" {
+		t.Fatalf("Web hosts should hide direct-1 and normalize both-1 to offline: %+v", webPage)
+	}
+	if rWebDirect, _ := aliceC.Get(f.web.URL + "/api/v1/hosts?status=direct"); rWebDirect.StatusCode != http.StatusBadRequest {
+		t.Fatalf("Web status=direct should be rejected: %d", rWebDirect.StatusCode)
 	}
 	rCAs, err := aliceC.Get(f.web.URL + "/api/v1/host-cas")
 	if err != nil || rCAs.StatusCode != http.StatusOK {

@@ -837,11 +837,12 @@ func (s *Snapshot) VisibleHosts(u Subject) []*Host {
 
 // HostPageQuery filters and paginates visible hosts for a user.
 type HostPageQuery struct {
-	Labels map[string]string
-	Query  string // case-insensitive substring on ID or DisplayName
-	Status string // optional: "ready", "direct", "offline", "disabled"
-	Cursor string // exclusive lower bound on host.ID
-	Limit  int    // 1..500 (default 50)
+	Labels     map[string]string
+	Query      string // case-insensitive substring on ID or DisplayName
+	Status     string // optional: "ready", "direct", "offline", "disabled"
+	TunnelOnly bool   // omit direct-only hosts and report offline dual-mode hosts as "offline"
+	Cursor     string // exclusive lower bound on host.ID
+	Limit      int    // 1..500 (default 50)
 }
 
 // VisibleHostEntry pairs an authorized host with its pre-computed logins and
@@ -902,6 +903,9 @@ func (s *Snapshot) VisibleHostsPage(u Subject, q HostPageQuery, statusFn func(*H
 	var res HostPageResult
 	hasMore := false
 	for _, h := range candidates {
+		if q.TunnelOnly && !h.AllowsTunnel() {
+			continue
+		}
 		if len(q.Labels) > 1 {
 			ok := true
 			for k, v := range q.Labels {
@@ -924,6 +928,9 @@ func (s *Snapshot) VisibleHostsPage(u Subject, q HostPageQuery, statusFn func(*H
 		st := ""
 		if statusFn != nil {
 			st = statusFn(h)
+		}
+		if q.TunnelOnly && st == "direct" {
+			st = "offline"
 		}
 		if statusFilter != "" && st != statusFilter {
 			continue

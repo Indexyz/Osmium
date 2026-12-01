@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium Web SSH · 建连与签发中</title>
+  <style>
+    :root {
+      --bg: #101418;
+      --surface: #161c22;
+      --surface-alt: #18212a;
+      --fg: #d8e0e7;
+      --muted: #8c9aa8;
+      --line: #273340;
+      --line-strong: #354657;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --ok: #67c58f;
+      --warn: #d4a85f;
+      --info: #8da8ff;
+      --bad: #ff8b8b;
+      --danger-bg: #3b1e23;
+      --danger-border: #6b343e;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --font-size-base: 14px;
+      --radius-card: 8px;
+      --radius-control: 5px;
+      --cell-pad-y: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body,
+    #root {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font: var(--font-size-base)/1.5 var(--font-sans);
+    }
+
+    .btn {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius-control);
+      color: var(--fg);
+      cursor: pointer;
+      font: inherit;
+      padding: 6px 12px;
+    }
+
+    .btn--danger {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--bad);
+    }
+
+    .btn--compact {
+      font-size: 12px;
+      line-height: 1.2;
+      padding: 4px 10px;
+    }
+
+    .terminal-shell {
+      background: var(--bg);
+      display: grid;
+      font-family: var(--font-mono);
+      grid-template-rows: auto 1fr;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .status {
+      align-items: center;
+      background: #18212a;
+      border-bottom: 1px solid #2b3945;
+      color: #aab8c5;
+      display: flex;
+      font-size: 12px;
+      gap: 10px;
+      justify-content: space-between;
+      line-height: 24px;
+      min-height: 34px;
+      overflow: hidden;
+      padding: 4px 10px;
+      white-space: nowrap;
+    }
+
+    .status__left {
+      align-items: center;
+      display: flex;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .status__actions {
+      align-items: center;
+      display: flex;
+      flex: 0 0 auto;
+      font-family: var(--font-sans);
+      gap: 6px;
+    }
+
+    .status__indicator {
+      background: #7d8b99;
+      border-radius: 999px;
+      flex: 0 0 auto;
+      height: 7px;
+      margin-right: 7px;
+      width: 7px;
+    }
+
+    .status__target,
+    .status__primary {
+      color: var(--fg);
+      flex: 0 0 auto;
+      font-weight: 600;
+    }
+
+    .status__detail {
+      color: #aab8c5;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status__separator {
+      color: #7d8b99;
+      flex: 0 0 auto;
+    }
+
+    .status[data-tone="connecting"] {
+      background: #1d2028;
+      border-bottom-color: #35405a;
+    }
+
+    .status[data-tone="connecting"] .status__indicator {
+      background: var(--info);
+    }
+
+    .terminal {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 14px;
+      line-height: 1.42;
+      margin: 6px 8px;
+      min-height: 0;
+      outline: none;
+      overflow: hidden;
+    }
+
+    .cursor-hollow {
+      border: 1px solid var(--muted);
+      display: inline-block;
+      height: 1.15em;
+      vertical-align: text-bottom;
+      width: 0.6em;
+    }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div id="root">
+    <main class="terminal-shell" data-status="connecting" data-dc-id="connecting-terminal-shell">
+      <div
+        class="status"
+        role="status"
+        aria-live="polite"
+        data-phase="connecting"
+        data-tone="connecting"
+        data-backend-state="signing"
+        data-dc-id="connecting-status-bar"
+      >
+        <div class="status__left" data-dc-id="connecting-status-left">
+          <span class="status__indicator" aria-hidden="true" data-dc-id="connecting-status-dot"></span>
+          <span class="status__target" title="host-123" data-dc-id="connecting-target">deploy@prod-web-1</span>
+          <span class="status__separator"> · </span>
+          <span class="status__primary" data-dc-id="connecting-primary">连接中</span>
+          <span class="status__separator"> · </span>
+          <span class="status__detail" data-dc-id="connecting-detail">正在签发短期 SSH 证书</span>
+        </div>
+
+        <div class="status__actions" data-dc-id="connecting-actions">
+          <button type="button" class="btn btn--danger btn--compact" data-dc-id="connecting-disconnect-btn">
+            断开
+          </button>
+          <button type="button" class="btn btn--compact" data-dc-id="connecting-back-btn">
+            返回主机列表
+          </button>
+        </div>
+      </div>
+
+      <div class="terminal" data-dc-id="connecting-terminal-viewport">
+        <span class="cursor-hollow" data-dc-id="connecting-unfocused-cursor"></span>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

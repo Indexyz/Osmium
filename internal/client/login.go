@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -34,8 +35,44 @@ func randomString(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-const callbackPage = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>osmium</title>
-<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto">%s</body></html>`
+const callbackPageStyle = `:root{--bg:#101418;--surface:#161c22;--surface-alt:#18212a;--fg:#d8e0e7;--muted:#8c9aa8;--line:#273340;--ok:#67c58f;--bad:#ff8b8b;--font-sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--font-sans)}
+.app-shell{display:flex;flex-direction:column;min-height:100%}
+.topbar{align-items:center;background:var(--surface);border-bottom:1px solid var(--line);display:flex;gap:12px;padding:10px 18px}
+.topbar__brand{color:var(--fg);font-family:var(--font-mono);font-size:15px;font-weight:700;letter-spacing:.02em}
+.topbar__tag{background:var(--surface-alt);border:1px solid var(--line);border-radius:4px;color:var(--muted);font-family:var(--font-mono);font-size:12px;padding:1px 6px}
+.page-main{display:grid;flex:1 1 auto;min-height:68vh;padding:24px 18px;place-items:center}
+.cli-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;max-width:440px;padding:24px;width:100%}
+.status-pill{align-items:center;border-radius:4px;display:inline-flex;font-family:var(--font-mono);font-size:12px;gap:6px;margin-bottom:12px;padding:2px 8px}
+.status-pill__dot{border-radius:999px;height:6px;width:6px}
+.status-pill--ok{background:#16211d;border:1px solid #294236;color:var(--ok)}
+.status-pill--ok .status-pill__dot{background:var(--ok)}
+.status-pill--bad{background:#271b1d;border:1px solid #573138;color:var(--bad)}
+.status-pill--bad .status-pill__dot{background:var(--bad)}
+.cli-card h1{font-family:var(--font-mono);font-size:19px;margin:0 0 8px}
+.cli-card p{color:var(--muted);margin:0 0 16px}
+.banner-error{background:#271b1d;border:1px solid #573138;border-radius:6px;color:var(--bad);font-size:13px;margin-bottom:14px;padding:10px 12px}
+.cmd-block{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--fg);font-family:var(--font-mono);font-size:12px;padding:10px 12px}`
+
+func renderCallbackPage(ok bool, msg string) string {
+	escaped := html.EscapeString(msg)
+	var body string
+	if ok {
+		body = `<span class="status-pill status-pill--ok"><span class="status-pill__dot" aria-hidden="true"></span>CLI 已完成授权</span>` +
+			`<h1>登录成功</h1>` +
+			`<p>` + escaped + `</p>` +
+			`<div class="cmd-block">$ osmium ssh &lt;host&gt;</div>`
+	} else {
+		body = `<span class="status-pill status-pill--bad"><span class="status-pill__dot" aria-hidden="true"></span>State 校验不匹配</span>` +
+			`<h1>无效的回调</h1>` +
+			`<div class="banner-error" role="alert">` + escaped + `</div>` +
+			`<div class="cmd-block">$ osmium login</div>`
+	}
+	return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>osmium CLI 登录</title><style>` +
+		callbackPageStyle + `</style></head><body><div class="app-shell"><header class="topbar"><span class="topbar__brand">Osmium</span><span class="topbar__tag">127.0.0.1 callback</span></header><main class="page-main"><div class="cli-card">` +
+		body + `</div></main></div></body></html>`
+}
 
 // Login runs the browser + loopback + PKCE flow and saves credentials.
 func Login(ctx context.Context, o LoginOptions) (*Credentials, error) {
@@ -69,13 +106,14 @@ func Login(ctx context.Context, o LoginOptions) (*Credentials, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /callback", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(state)) != 1 || q.Get("code") == "" {
 			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintf(w, callbackPage, "无效的回调，请重新运行 osmium login。")
+			_, _ = io.WriteString(w, renderCallbackPage(false, "无效的回调，请重新运行 osmium login。"))
 			return
 		}
-		fmt.Fprintf(w, callbackPage, "登录成功，可以关闭此页面回到终端。")
+		_, _ = io.WriteString(w, renderCallbackPage(true, "登录成功，可以关闭此页面回到终端。"))
 		select {
 		case got <- result{code: q.Get("code")}:
 		default:

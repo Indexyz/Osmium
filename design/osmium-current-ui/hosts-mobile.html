@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium Web SSH · 主机目录移动端</title>
+  <style>
+    :root {
+      --bg: #101418;
+      --surface: #161c22;
+      --surface-alt: #18212a;
+      --fg: #d8e0e7;
+      --muted: #8c9aa8;
+      --line: #273340;
+      --line-strong: #354657;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --ok: #67c58f;
+      --warn: #d4a85f;
+      --info: #8da8ff;
+      --bad: #ff8b8b;
+      --danger-bg: #3b1e23;
+      --danger-border: #6b343e;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --font-size-base: 14px;
+      --radius-card: 8px;
+      --radius-control: 5px;
+      --cell-pad-y: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body,
+    #root {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font: var(--font-size-base)/1.5 var(--font-sans);
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+
+    .topbar {
+      align-items: center;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      gap: 12px;
+      padding: 10px 18px;
+    }
+
+    .topbar__brand {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      letter-spacing: 0.02em;
+    }
+
+    .topbar__who {
+      color: var(--muted);
+      font-size: 13px;
+      margin-left: auto;
+    }
+
+    .page-main {
+      flex: 1 1 auto;
+      margin: 0 auto;
+      max-width: 1120px;
+      padding: 20px 18px;
+      width: 100%;
+    }
+
+    .btn,
+    .input,
+    .select {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius-control);
+      color: var(--fg);
+      font: inherit;
+      padding: 6px 12px;
+    }
+
+    .btn--primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .btn--compact {
+      font-size: 12px;
+      line-height: 1.2;
+      padding: 4px 10px;
+    }
+
+    .btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .toolbar {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .toolbar__search {
+      flex: 1 1 280px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      max-width: 460px;
+    }
+
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
+      overflow-x: auto;
+    }
+
+    .hosts-table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+
+    .hosts-table th,
+    .hosts-table td {
+      border-bottom: 1px solid var(--line);
+      padding: var(--cell-pad-y) 12px;
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    .hosts-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .hosts-table th {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+
+    .hosts-table__action-col {
+      text-align: right;
+      white-space: nowrap;
+      width: 1%;
+    }
+
+    .host-name {
+      font-weight: 600;
+    }
+
+    .host-id {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .host-status {
+      align-items: center;
+      display: inline-flex;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      gap: 6px;
+    }
+
+    .host-status__dot {
+      background: var(--muted);
+      border-radius: 999px;
+      height: 7px;
+      width: 7px;
+    }
+
+    .host-status--ready {
+      color: var(--ok);
+    }
+
+    .host-status--ready .host-status__dot {
+      background: var(--ok);
+    }
+
+    .host-status--offline {
+      color: var(--muted);
+    }
+
+    .labels {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .label {
+      background: var(--surface-alt);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 1px 6px;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .pagination {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: space-between;
+      margin-top: 12px;
+    }
+
+    .pagination__meta {
+      font-size: 12px;
+    }
+
+    .pagination__actions {
+      display: flex;
+      gap: 6px;
+    }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div id="root">
+    <div class="app-shell" data-dc-id="mobile-app-shell">
+      <header class="topbar" data-dc-id="mobile-topbar">
+        <strong class="topbar__brand" data-dc-id="mobile-brand">Osmium</strong>
+        <span class="topbar__who" data-dc-id="mobile-who">Alice Chen（管理员）</span>
+        <button type="button" class="btn btn--compact" data-dc-id="mobile-logout">退出登录</button>
+      </header>
+
+      <main class="page-main" data-dc-id="mobile-main">
+        <section class="hosts-view" data-dc-id="mobile-hosts-view">
+          <form class="toolbar" data-dc-id="mobile-toolbar" onsubmit="event.preventDefault();">
+            <input
+              class="input toolbar__search"
+              data-dc-id="mobile-filter"
+              placeholder="label 过滤或关键字，例如 env=prod role=web prod-1"
+            />
+            <select class="select" data-dc-id="mobile-status">
+              <option value="">全部状态</option>
+              <option value="ready">在线 (ready)</option>
+            </select>
+            <button type="submit" class="btn" data-dc-id="mobile-refresh">刷新</button>
+          </form>
+
+          <div class="table-wrap" data-dc-id="mobile-table-wrap">
+            <table class="hosts-table" data-dc-id="mobile-table">
+              <thead>
+                <tr>
+                  <th>主机</th>
+                  <th>状态</th>
+                  <th>Labels</th>
+                  <th>登录账号</th>
+                  <th class="hosts-table__action-col"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-dc-id="mobile-row-1">
+                  <td>
+                    <div class="host-name">prod-web-1</div>
+                    <div class="host-id">host-123</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--ready">
+                      <span class="host-status__dot"></span>ready
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels">
+                      <span class="label">env=prod</span>
+                      <span class="label">role=web</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select"><option>deploy</option></select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary">连接</button>
+                  </td>
+                </tr>
+
+                <tr data-dc-id="mobile-row-2">
+                  <td>
+                    <div class="host-name">prod-api-gateway-2</div>
+                    <div class="host-id">host-204</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--ready">
+                      <span class="host-status__dot"></span>ready
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels">
+                      <span class="label">env=prod</span>
+                      <span class="label">role=gateway</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select"><option>ops</option></select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary">连接</button>
+                  </td>
+                </tr>
+
+                <tr data-dc-id="mobile-row-3">
+                  <td>
+                    <div class="host-name">batch-gpu-node-07</div>
+                    <div class="host-id">host-407</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--offline">
+                      <span class="host-status__dot"></span>offline
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels">
+                      <span class="label">env=prod</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select"><option>ops</option></select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary" disabled>连接</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="pagination" data-dc-id="mobile-pagination">
+            <span class="muted pagination__meta">共 18 台匹配主机 · 第 1 页（本页 3 台）</span>
+            <div class="pagination__actions">
+              <button type="button" class="btn btn--compact" disabled>上一页</button>
+              <button type="button" class="btn btn--compact">下一页</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

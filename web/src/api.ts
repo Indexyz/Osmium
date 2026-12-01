@@ -12,15 +12,14 @@ export interface MeResponse {
   csrf_token?: string;
 }
 
-export type HostStatus = "ready" | "direct" | "connecting" | "offline" | "disabled";
+export type HostStatus = "ready" | "connecting" | "offline" | "disabled";
 
-export type HostConnectionMode = "tunnel" | "direct" | "both";
+export type HostConnectionMode = "tunnel" | "both";
 
 export interface HostItem {
   id: string;
   display_name: string;
   connection_mode?: HostConnectionMode;
-  ssh_address?: string;
   status: HostStatus;
   policy_labels: Record<string, string>;
   allowed_login_users: string[];
@@ -168,7 +167,7 @@ export async function fetchHostsPage(
   signal?: AbortSignal
 ): Promise<HostsPageResponse> {
   const { labels, query } = parseHostFilterInput(opts.filter ?? "");
-  const params: string[] = [];
+  const params: string[] = ["mode=tunnel"];
   for (const l of labels) {
     params.push(`label=${encodeURIComponent(l)}`);
   }
@@ -184,7 +183,7 @@ export async function fetchHostsPage(
   if (opts.limit && opts.limit > 0) {
     params.push(`limit=${opts.limit}`);
   }
-  const path = params.length > 0 ? `/api/v1/hosts?${params.join("&")}` : "/api/v1/hosts";
+  const path = `/api/v1/hosts?${params.join("&")}`;
   const data = await request<Partial<HostsPageResponse>>(path, { signal });
   const items = data.items ?? [];
   return {

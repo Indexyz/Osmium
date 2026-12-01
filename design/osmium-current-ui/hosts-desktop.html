@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium Web SSH · 主机目录</title>
+  <style>
+    :root {
+      --bg: #101418;
+      --surface: #161c22;
+      --surface-alt: #18212a;
+      --fg: #d8e0e7;
+      --muted: #8c9aa8;
+      --line: #273340;
+      --line-strong: #354657;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --ok: #67c58f;
+      --warn: #d4a85f;
+      --info: #8da8ff;
+      --bad: #ff8b8b;
+      --danger-bg: #3b1e23;
+      --danger-border: #6b343e;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --font-size-base: 14px;
+      --radius-card: 8px;
+      --radius-control: 5px;
+      --cell-pad-y: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body,
+    #root {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font: var(--font-size-base)/1.5 var(--font-sans);
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+
+    .topbar {
+      align-items: center;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      gap: 12px;
+      padding: 10px 18px;
+    }
+
+    .topbar__brand {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      letter-spacing: 0.02em;
+    }
+
+    .topbar__who {
+      color: var(--muted);
+      font-size: 13px;
+      margin-left: auto;
+    }
+
+    .page-main {
+      flex: 1 1 auto;
+      margin: 0 auto;
+      max-width: 1120px;
+      padding: 20px 18px;
+      width: 100%;
+    }
+
+    .btn,
+    .input,
+    .select {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius-control);
+      color: var(--fg);
+      font: inherit;
+      padding: 6px 12px;
+    }
+
+    .btn {
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-alt);
+    }
+
+    .btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .btn--primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .btn--primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .btn--compact {
+      font-size: 12px;
+      line-height: 1.2;
+      padding: 4px 10px;
+    }
+
+    .input::placeholder {
+      color: var(--muted);
+    }
+
+    .input:focus,
+    .select:focus,
+    .btn:focus-visible {
+      outline: 2px solid var(--info);
+      outline-offset: 1px;
+    }
+
+    .toolbar {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .toolbar__search {
+      flex: 1 1 280px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      max-width: 460px;
+    }
+
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
+      overflow-x: auto;
+    }
+
+    .hosts-table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+
+    .hosts-table th,
+    .hosts-table td {
+      border-bottom: 1px solid var(--line);
+      padding: var(--cell-pad-y) 12px;
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    .hosts-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .hosts-table th {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+
+    .hosts-table__action-col {
+      text-align: right;
+      white-space: nowrap;
+      width: 1%;
+    }
+
+    .host-name {
+      font-weight: 600;
+    }
+
+    .host-id {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .host-status {
+      align-items: center;
+      display: inline-flex;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      gap: 6px;
+    }
+
+    .host-status__dot {
+      background: var(--muted);
+      border-radius: 999px;
+      height: 7px;
+      width: 7px;
+    }
+
+    .host-status--ready {
+      color: var(--ok);
+    }
+
+    .host-status--ready .host-status__dot {
+      background: var(--ok);
+    }
+
+    .host-status--connecting {
+      color: var(--warn);
+    }
+
+    .host-status--connecting .host-status__dot {
+      background: var(--warn);
+    }
+
+    .host-status--offline,
+    .host-status--disabled {
+      color: var(--muted);
+    }
+
+    .labels {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .label {
+      background: var(--surface-alt);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 1px 6px;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .empty-state {
+      margin-top: 16px;
+    }
+
+    .pagination {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: space-between;
+      margin-top: 12px;
+    }
+
+    .pagination__meta {
+      font-size: 12px;
+    }
+
+    .pagination__actions {
+      display: flex;
+      gap: 6px;
+    }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div id="root">
+    <div class="app-shell" data-dc-id="hosts-app-shell">
+      <header class="topbar" data-dc-id="topbar">
+        <strong class="topbar__brand" data-dc-id="topbar-brand">Osmium</strong>
+        <span class="topbar__who" data-dc-id="topbar-who">Alice Chen（管理员）</span>
+        <button type="button" class="btn btn--compact" data-dc-id="logout-btn">退出登录</button>
+      </header>
+
+      <main class="page-main" data-dc-id="hosts-main">
+        <section class="hosts-view" data-dc-id="hosts-view">
+          <form class="toolbar" id="hosts-form" data-dc-id="hosts-toolbar">
+            <input
+              id="filter"
+              class="input toolbar__search"
+              data-dc-id="filter-input"
+              placeholder="label 过滤或关键字，例如 env=prod role=web prod-1"
+              aria-label="按策略标签或主机名称过滤"
+            />
+            <select
+              id="status-filter"
+              class="select"
+              data-dc-id="status-select"
+              aria-label="按状态筛选"
+            >
+              <option value="">全部状态</option>
+              <option value="ready">在线 (ready)</option>
+              <option value="offline">离线 (offline)</option>
+              <option value="disabled">已禁用 (disabled)</option>
+            </select>
+            <button type="submit" class="btn" id="refresh-btn" data-dc-id="refresh-btn">刷新</button>
+          </form>
+
+          <div class="table-wrap" data-dc-id="hosts-table-wrap">
+            <table class="hosts-table" data-dc-id="hosts-table">
+              <thead data-dc-id="hosts-thead">
+                <tr>
+                  <th data-dc-id="th-host">主机</th>
+                  <th data-dc-id="th-status">状态</th>
+                  <th data-dc-id="th-labels">Labels</th>
+                  <th data-dc-id="th-login">登录账号</th>
+                  <th class="hosts-table__action-col" data-dc-id="th-action"></th>
+                </tr>
+              </thead>
+              <tbody id="hosts-tbody" data-dc-id="hosts-tbody">
+                <tr data-dc-id="row-host-123" data-status="ready" data-search="prod-web-1 host-123 env=prod role=web az=ap-east-1a">
+                  <td>
+                    <div class="host-name" title="host-123" data-dc-id="host-123-name">prod-web-1</div>
+                    <div class="host-id" data-dc-id="host-123-id">host-123</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--ready" data-dc-id="host-123-status">
+                      <span class="host-status__dot" aria-hidden="true"></span>
+                      ready
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels" data-dc-id="host-123-labels">
+                      <span class="label">env=prod</span>
+                      <span class="label">role=web</span>
+                      <span class="label">az=ap-east-1a</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select" aria-label="prod-web-1 登录账号" data-dc-id="host-123-login">
+                      <option value="deploy">deploy</option>
+                      <option value="ops">ops</option>
+                    </select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary" data-dc-id="host-123-connect">连接</button>
+                  </td>
+                </tr>
+
+                <tr data-dc-id="row-host-204" data-status="ready" data-search="prod-api-gateway-2 host-204 env=prod role=gateway os=nixos">
+                  <td>
+                    <div class="host-name" title="host-204" data-dc-id="host-204-name">prod-api-gateway-2</div>
+                    <div class="host-id" data-dc-id="host-204-id">host-204</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--ready" data-dc-id="host-204-status">
+                      <span class="host-status__dot" aria-hidden="true"></span>
+                      ready
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels" data-dc-id="host-204-labels">
+                      <span class="label">env=prod</span>
+                      <span class="label">role=gateway</span>
+                      <span class="label">os=nixos</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select" aria-label="prod-api-gateway-2 登录账号" data-dc-id="host-204-login">
+                      <option value="ops">ops</option>
+                      <option value="deploy">deploy</option>
+                    </select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary" data-dc-id="host-204-connect">连接</button>
+                  </td>
+                </tr>
+
+                <tr data-dc-id="row-host-215" data-status="ready" data-search="prod-cache-redis-1 host-215 env=prod role=cache">
+                  <td>
+                    <div class="host-name" title="host-215" data-dc-id="host-215-name">prod-cache-redis-1</div>
+                    <div class="host-id" data-dc-id="host-215-id">host-215</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--ready" data-dc-id="host-215-status">
+                      <span class="host-status__dot" aria-hidden="true"></span>
+                      ready
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels" data-dc-id="host-215-labels">
+                      <span class="label">env=prod</span>
+                      <span class="label">role=cache</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select" aria-label="prod-cache-redis-1 登录账号" data-dc-id="host-215-login">
+                      <option value="ops">ops</option>
+                    </select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary" data-dc-id="host-215-connect">连接</button>
+                  </td>
+                </tr>
+
+                <tr data-dc-id="row-host-318" data-status="connecting" data-search="staging-worker-3 host-318 env=staging role=worker">
+                  <td>
+                    <div class="host-name" title="host-318" data-dc-id="host-318-name">staging-worker-3</div>
+                    <div class="host-id" data-dc-id="host-318-id">host-318</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--connecting" data-dc-id="host-318-status">
+                      <span class="host-status__dot" aria-hidden="true"></span>
+                      connecting
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels" data-dc-id="host-318-labels">
+                      <span class="label">env=staging</span>
+                      <span class="label">role=worker</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select" aria-label="staging-worker-3 登录账号" data-dc-id="host-318-login">
+                      <option value="ops">ops</option>
+                      <option value="ubuntu">ubuntu</option>
+                    </select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary" disabled data-dc-id="host-318-connect">连接</button>
+                  </td>
+                </tr>
+
+                <tr data-dc-id="row-host-407" data-status="offline" data-search="batch-gpu-node-07 host-407 env=prod role=ml-worker gpu=h100">
+                  <td>
+                    <div class="host-name" title="host-407" data-dc-id="host-407-name">batch-gpu-node-07</div>
+                    <div class="host-id" data-dc-id="host-407-id">host-407</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--offline" data-dc-id="host-407-status">
+                      <span class="host-status__dot" aria-hidden="true"></span>
+                      offline
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels" data-dc-id="host-407-labels">
+                      <span class="label">env=prod</span>
+                      <span class="label">role=ml-worker</span>
+                      <span class="label">gpu=h100</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select" aria-label="batch-gpu-node-07 登录账号" data-dc-id="host-407-login">
+                      <option value="ops">ops</option>
+                    </select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary" disabled data-dc-id="host-407-connect">连接</button>
+                  </td>
+                </tr>
+
+                <tr data-dc-id="row-host-019" data-status="disabled" data-search="legacy-bastion-01 host-019">
+                  <td>
+                    <div class="host-name" title="host-019" data-dc-id="host-019-name">legacy-bastion-01</div>
+                    <div class="host-id" data-dc-id="host-019-id">host-019</div>
+                  </td>
+                  <td>
+                    <span class="host-status host-status--disabled" data-dc-id="host-019-status">
+                      <span class="host-status__dot" aria-hidden="true"></span>
+                      disabled
+                    </span>
+                  </td>
+                  <td>
+                    <div class="labels" data-dc-id="host-019-labels">
+                      <span class="muted">—</span>
+                    </div>
+                  </td>
+                  <td>
+                    <select class="select" aria-label="legacy-bastion-01 登录账号" data-dc-id="host-019-login">
+                      <option value="ops">ops</option>
+                    </select>
+                  </td>
+                  <td class="hosts-table__action-col">
+                    <button type="button" class="btn btn--primary" disabled data-dc-id="host-019-connect">连接</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p id="empty-msg" class="muted empty-state" style="display: none;" data-dc-id="empty-state">没有可见的主机。</p>
+
+          <div class="pagination" data-dc-id="hosts-pagination">
+            <span id="pagination-meta" class="muted pagination__meta" data-dc-id="pagination-meta">
+              共 18 台匹配主机 · 第 1 页（本页 6 台）
+            </span>
+            <div class="pagination__actions" data-dc-id="pagination-actions">
+              <button type="button" id="prev-btn" class="btn btn--compact" disabled data-dc-id="prev-page-btn">上一页</button>
+              <button type="button" id="next-btn" class="btn btn--compact" data-dc-id="next-page-btn">下一页</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const filterInput = document.getElementById("filter");
+      const statusSelect = document.getElementById("status-filter");
+      const form = document.getElementById("hosts-form");
+      const rows = Array.from(document.querySelectorAll("#hosts-tbody tr"));
+      const emptyMsg = document.getElementById("empty-msg");
+      const meta = document.getElementById("pagination-meta");
+      const prevBtn = document.getElementById("prev-btn");
+      const nextBtn = document.getElementById("next-btn");
+      let page = 1;
+
+      function applyFilter() {
+        const tokens = filterInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const st = statusSelect.value;
+        let visible = 0;
+
+        rows.forEach((row) => {
+          const hay = (row.getAttribute("data-search") || "").toLowerCase();
+          const rowSt = row.getAttribute("data-status") || "";
+          const matchSt = !st || rowSt === st;
+          const matchTokens = tokens.every((t) => hay.includes(t));
+          const show = matchSt && matchTokens;
+          row.style.display = show ? "" : "none";
+          if (show) visible += 1;
+        });
+
+        emptyMsg.style.display = visible === 0 ? "" : "none";
+        const total = tokens.length === 0 && !st ? 18 : visible;
+        meta.textContent = `共 ${total} 台匹配主机 · 第 ${page} 页（本页 ${visible} 台）`;
+        prevBtn.disabled = page <= 1;
+        nextBtn.disabled = total <= 6 || page >= 3;
+      }
+
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        page = 1;
+        applyFilter();
+      });
+      filterInput.addEventListener("input", function () {
+        page = 1;
+        applyFilter();
+      });
+      statusSelect.addEventListener("change", function () {
+        page = 1;
+        applyFilter();
+      });
+      prevBtn.addEventListener("click", function () {
+        if (page > 1) {
+          page -= 1;
+          applyFilter();
+        }
+      });
+      nextBtn.addEventListener("click", function () {
+        if (page < 3) {
+          page += 1;
+          applyFilter();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

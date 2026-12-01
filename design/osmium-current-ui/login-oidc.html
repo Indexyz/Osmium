@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium Web SSH · 登录</title>
+  <style>
+    :root {
+      --bg: #101418;
+      --surface: #161c22;
+      --surface-alt: #18212a;
+      --fg: #d8e0e7;
+      --muted: #8c9aa8;
+      --line: #273340;
+      --line-strong: #354657;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --ok: #67c58f;
+      --warn: #d4a85f;
+      --info: #8da8ff;
+      --bad: #ff8b8b;
+      --danger-bg: #3b1e23;
+      --danger-border: #6b343e;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --font-size-base: 14px;
+      --radius-card: 8px;
+      --radius-control: 5px;
+      --cell-pad-y: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body,
+    #root {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font: var(--font-size-base)/1.5 var(--font-sans);
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+
+    .topbar {
+      align-items: center;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      gap: 12px;
+      padding: 10px 18px;
+    }
+
+    .topbar__brand {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      letter-spacing: 0.02em;
+    }
+
+    .page-main {
+      flex: 1 1 auto;
+      margin: 0 auto;
+      max-width: 1120px;
+      padding: 20px 18px;
+      width: 100%;
+    }
+
+    .login-shell {
+      display: grid;
+      min-height: 60vh;
+      place-items: center;
+    }
+
+    .login-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
+      max-width: 380px;
+      padding: 28px 24px;
+      width: 100%;
+    }
+
+    .login-card__title {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      margin: 0 0 8px;
+    }
+
+    .login-card__subtitle {
+      color: var(--muted);
+      margin: 0 0 20px;
+    }
+
+    .btn {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius-control);
+      color: var(--fg);
+      cursor: pointer;
+      font: inherit;
+      padding: 6px 12px;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .btn--primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .btn--primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--info);
+      outline-offset: 1px;
+    }
+
+    .login-card__cta {
+      display: inline-block;
+      text-align: center;
+      text-decoration: none;
+      width: 100%;
+    }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div id="root">
+    <div class="app-shell" data-dc-id="login-app-shell">
+      <header class="topbar" data-dc-id="login-topbar">
+        <strong class="topbar__brand" data-dc-id="login-brand">Osmium</strong>
+      </header>
+
+      <main class="page-main" data-dc-id="login-main">
+        <section class="login-shell" data-dc-id="login-shell">
+          <div class="login-card" data-dc-id="login-card">
+            <h1 class="login-card__title" data-dc-id="login-title">Osmium</h1>
+            <p class="login-card__subtitle" data-dc-id="login-subtitle">
+              使用组织身份登录后访问已授权主机的 Web SSH 终端。
+            </p>
+            <a
+              id="oidc-login"
+              class="btn btn--primary login-card__cta"
+              href="#oidc-redirect"
+              data-dc-id="login-cta"
+              onclick="event.preventDefault(); this.textContent = '正在跳转至组织 OIDC 身份提供方…';"
+            >
+              使用 OIDC 登录
+            </a>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
