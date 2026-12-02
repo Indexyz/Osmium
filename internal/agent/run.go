@@ -85,22 +85,25 @@ func (r *certReloader) reload(force bool) (*tls.Certificate, error) {
 	return r.cert, nil
 }
 
-// RunConfig loads the Agent config file, builds the mTLS client config with
-// hot certificate reload and runs until SIGINT/SIGTERM. Shared by `osmium agent`
-// and the standalone osmium-agent binary.
+// RunConfig loads the Agent config file, builds the TLS/mTLS client config
+// (with hot certificate reload when client_cert+client_key are set, or Auth Key
+// self-registration otherwise) and runs until SIGINT/SIGTERM. Shared by
+// `osmium agent` and the standalone osmium-agent binary.
 func RunConfig(path, version string, log *slog.Logger) error {
 	cfg, err := config.LoadAgent(path)
 	if err != nil {
 		return err
 	}
-	reloader, err := newCertReloader(cfg.ClientCert, cfg.ClientKey, log)
-	if err != nil {
-		return err
-	}
 	tlsCfg := &tls.Config{
-		GetClientCertificate: reloader.GetClientCertificate,
-		MinVersion:           tls.VersionTLS12,
-		ServerName:           cfg.ServerName,
+		MinVersion: tls.VersionTLS12,
+		ServerName: cfg.ServerName,
+	}
+	if cfg.ClientCert != "" && cfg.ClientKey != "" {
+		reloader, err := newCertReloader(cfg.ClientCert, cfg.ClientKey, log)
+		if err != nil {
+			return err
+		}
+		tlsCfg.GetClientCertificate = reloader.GetClientCertificate
 	}
 	if cfg.ServerCA != "" {
 		pem, err := os.ReadFile(cfg.ServerCA)
@@ -118,6 +121,12 @@ func RunConfig(path, version string, log *slog.Logger) error {
 	err = Run(ctx, Options{
 		ServerURL:       cfg.ServerURL,
 		TLS:             tlsCfg,
+		AuthKey:         cfg.AuthKey,
+		AuthKeyFile:     cfg.AuthKeyFile,
+		StateFile:       cfg.StateFile,
+		HostID:          cfg.HostID,
+		DisplayName:     cfg.DisplayName,
+		SSHHostKeyFiles: cfg.SSHHostKeyFiles,
 		SSHTarget:       cfg.SSHTarget,
 		Labels:          cfg.Labels,
 		Version:         version,

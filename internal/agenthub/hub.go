@@ -8,12 +8,15 @@
 package agenthub
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -49,10 +52,11 @@ type Config struct {
 	HeartbeatTimeout  time.Duration // liveness timeout without Ping or frames
 	MuxIdleTTL        time.Duration // idle delay after last stream before hibernating smux (0 = keep open)
 	StreamOpen        time.Duration
-	MaxStreams        int     // per Agent epoch, pending + active
-	MaxPendingStreams int     // per Agent epoch, unauthenticated streams (protects sshd MaxStartups)
-	AcceptRate        float64 // max new Agent tunnels per second (0 = unlimited)
-	AcceptBurst       int     // token bucket burst size
+	MaxStreams            int           // per Agent epoch, pending + active
+	MaxPendingStreams     int           // per Agent epoch, unauthenticated streams (protects sshd MaxStartups)
+	AcceptRate            float64       // max new Agent tunnels per second (0 = unlimited)
+	AcceptBurst           int           // token bucket burst size
+	EphemeralConnectGrace time.Duration // max wait for a newly registered ephemeral node to open its tunnel
 	// Deprecated: TicketTTL is accepted for config compatibility and ignored in
 	// the unified single-WSS protocol.
 	TicketTTL time.Duration
@@ -104,6 +108,9 @@ func (c *Config) defaults() {
 	if c.AcceptRate > 0 && c.AcceptBurst <= 0 {
 		c.AcceptBurst = max(1, int(c.AcceptRate*2))
 	}
+	if c.EphemeralConnectGrace <= 0 {
+		c.EphemeralConnectGrace = 30 * time.Second
+	}
 }
 
 type hubShard struct {
@@ -150,11 +157,12 @@ func (b *tokenBucket) allow() bool {
 
 // Hub is the sharded Agent connection manager.
 type Hub struct {
-	cfg     Config
-	store   *authz.Store
-	audit   *audit.Logger
-	log     *slog.Logger
-	limiter *tokenBucket
+	cfg      Config
+	store    *authz.Store
+	authKeys atomic.Pointer[authz.AuthKeyManager]
+	audit    *audit.Logger
+	log      *slog.Logger
+	limiter  *tokenBucket
 
 	epoch  atomic.Uint64
 	shards [hubShardCount]hubShard
@@ -176,6 +184,7 @@ type activeMux struct {
 
 type presence struct {
 	agentID, hostID, cn string
+	tokenHash           string
 	epoch               uint64
 	tunnelID            string
 	ctx                 context.Context
@@ -285,6 +294,24 @@ func (h *Hub) notify(hostID string) {
 	}
 }
 
+// SetAuthKeys attaches the AuthKeyManager enabling POST /agent/v1/register.
+func (h *Hub) SetAuthKeys(m *authz.AuthKeyManager) {
+	h.authKeys.Store(m)
+}
+
+func presenceStillValid(snap *authz.Snapshot, p *presence) bool {
+	var (
+		host *authz.Host
+		ok   bool
+	)
+	if p.tokenHash != "" {
+		host, ok = snap.HostByAgentTokenHash(p.tokenHash)
+	} else {
+		host, ok = snap.HostByAgentCN(p.cn)
+	}
+	return ok && host.ID == p.hostID && host.Agent.ID == p.agentID && !host.Disabled && host.AllowsTunnel()
+}
+
 // ReconcileHost checks a single agent/host binding against snap without
 // scanning every shard (used by incremental admin host updates).
 func (h *Hub) ReconcileHost(snap *authz.Snapshot, agentID string) {
@@ -298,8 +325,7 @@ func (h *Hub) ReconcileHost(snap *authz.Snapshot, agentID string) {
 	if p == nil {
 		return
 	}
-	host, ok := snap.HostByAgentCN(p.cn)
-	if !ok || host.ID != p.hostID || host.Agent.ID != p.agentID || host.Disabled || !host.AllowsTunnel() {
+	if !presenceStillValid(snap, p) {
 		h.log.Info("closing agent epoch after host change", "agent_id", p.agentID, "epoch", p.epoch)
 		p.cancel()
 	}
@@ -312,8 +338,7 @@ func (h *Hub) reconcilePolicy(s *authz.Snapshot) {
 		sh := &h.shards[i]
 		sh.mu.RLock()
 		for _, p := range sh.byAgent {
-			host, ok := s.HostByAgentCN(p.cn)
-			if !ok || host.ID != p.hostID || host.Agent.ID != p.agentID || host.Disabled || !host.AllowsTunnel() {
+			if !presenceStillValid(s, p) {
 				stale = append(stale, p)
 			}
 		}
@@ -353,23 +378,169 @@ func (h *Hub) Status(host *authz.Host) string {
 	return "offline"
 }
 
-// agentIdentity maps the verified client certificate to the inventory entry.
-func (h *Hub) agentIdentity(r *http.Request) (*authz.Host, string, error) {
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
-		return nil, "", errors.New("no verified client certificate")
+func bearerSecret(r *http.Request) string {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(auth) < 8 || !strings.EqualFold(auth[:7], "bearer ") {
+		return ""
 	}
-	cn := r.TLS.VerifiedChains[0][0].Subject.CommonName
-	host, ok := h.store.Current().HostByAgentCN(cn)
-	if !ok {
-		return nil, cn, errors.New("unknown agent identity")
+	return strings.TrimSpace(auth[7:])
+}
+
+// agentIdentity maps either a verified mTLS client certificate or an enrolled
+// per-node token (Bearer osm_nt_...) over TLS to its inventory entry.
+func (h *Hub) agentIdentity(r *http.Request) (*authz.Host, string, string, int, error) {
+	if r.TLS == nil {
+		return nil, "", "", http.StatusForbidden, errors.New("tls required")
 	}
-	if host.Disabled {
-		return nil, cn, errors.New("host disabled")
+	if len(r.TLS.VerifiedChains) > 0 && len(r.TLS.VerifiedChains[0]) > 0 {
+		cn := r.TLS.VerifiedChains[0][0].Subject.CommonName
+		host, ok := h.store.Current().HostByAgentCN(cn)
+		if !ok {
+			return nil, cn, "", http.StatusForbidden, errors.New("unknown agent identity")
+		}
+		if host.Disabled {
+			return nil, cn, "", http.StatusForbidden, errors.New("host disabled")
+		}
+		if !host.AllowsTunnel() {
+			return nil, cn, "", http.StatusForbidden, errors.New("host tunnel mode disabled")
+		}
+		return host, cn, "", 0, nil
 	}
-	if !host.AllowsTunnel() {
-		return nil, cn, errors.New("host tunnel mode disabled")
+	if tok := bearerSecret(r); strings.HasPrefix(tok, protocol.NodeTokenPrefix) && len(tok) <= 256 {
+		th := authz.HashSecret(tok)
+		host, ok := h.store.Current().HostByAgentTokenHash(th)
+		if !ok {
+			return nil, "node_token", th, http.StatusUnauthorized, errors.New("unknown node token")
+		}
+		if host.Disabled {
+			return nil, host.Agent.ID, th, http.StatusForbidden, errors.New("host disabled")
+		}
+		if !host.AllowsTunnel() {
+			return nil, host.Agent.ID, th, http.StatusForbidden, errors.New("host tunnel mode disabled")
+		}
+		return host, "", th, 0, nil
 	}
-	return host, cn, nil
+	return nil, "", "", http.StatusForbidden, errors.New("no verified client certificate or node token")
+}
+
+// HandleRegister serves POST /agent/v1/register on the TLS Agent listener,
+// enrolling an Agent using an Auth Key (Authorization: Bearer osm_ak_...) and
+// returning a dedicated per-node tunnel credential.
+func (h *Hub) HandleRegister(w http.ResponseWriter, r *http.Request) {
+	if r.TLS == nil {
+		http.Error(w, "tls required", http.StatusForbidden)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !h.limiter.allow() {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "too many agent connections", http.StatusServiceUnavailable)
+		return
+	}
+	akm := h.authKeys.Load()
+	if akm == nil {
+		http.Error(w, "auth key registration disabled", http.StatusForbidden)
+		return
+	}
+	rawKey := bearerSecret(r)
+	if !strings.HasPrefix(rawKey, protocol.AuthKeyPrefix) {
+		h.audit.Record(audit.Event{Actor: "agent:unauthenticated", Action: "agent.enroll", Result: "denied", Reason: "missing_auth_key"})
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	rawBody, err := io.ReadAll(http.MaxBytesReader(w, r.Body, protocol.MaxControlMessage))
+	if err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	var req protocol.RegisterRequest
+	dec := json.NewDecoder(bytes.NewReader(rawBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		http.Error(w, "trailing json", http.StatusBadRequest)
+		return
+	}
+
+	res, err := akm.EnrollNode(time.Now(), rawKey, h.store, authz.EnrollRequest{
+		HostID:      req.HostID,
+		DisplayName: req.DisplayName,
+		SSHHostKeys: req.SSHHostKeys,
+	})
+	if err != nil {
+		status := http.StatusBadRequest
+		reason := err.Error()
+		switch {
+		case errors.Is(err, authz.ErrAuthKeyInvalid):
+			status = http.StatusUnauthorized
+			reason = "invalid_auth_key"
+		case errors.Is(err, authz.ErrAuthKeyExpired):
+			status = http.StatusUnauthorized
+			reason = "auth_key_expired"
+		case errors.Is(err, authz.ErrAuthKeyRevoked):
+			status = http.StatusForbidden
+			reason = "auth_key_revoked"
+		case errors.Is(err, authz.ErrAuthKeyExhausted):
+			status = http.StatusForbidden
+			reason = "auth_key_exhausted"
+		}
+		h.audit.Record(audit.Event{Actor: "agent:enroll", Action: "agent.enroll", Result: "denied", Target: req.HostID, Reason: reason})
+		http.Error(w, reason, status)
+		return
+	}
+
+	h.audit.Record(audit.Event{
+		Actor:    "auth_key:" + res.AuthKeyID,
+		Action:   "agent.enroll",
+		Result:   "ok",
+		Target:   res.Host.ID,
+		Revision: res.Revision,
+		Extra: map[string]any{
+			"agent_id":  res.Host.Agent.ID,
+			"ephemeral": res.Host.Ephemeral,
+		},
+	})
+
+	if res.Host.Ephemeral {
+		hostID := res.Host.ID
+		agentID := res.Host.Agent.ID
+		time.AfterFunc(h.cfg.EphemeralConnectGrace, func() {
+			select {
+			case <-h.stopReaper:
+				return
+			default:
+			}
+			sh := h.shard(agentID)
+			sh.mu.RLock()
+			connected := sh.byAgent[agentID] != nil
+			sh.mu.RUnlock()
+			if connected {
+				return
+			}
+			if snap, deleted, err := h.store.DeleteEphemeralHost(hostID, agentID); err == nil && deleted {
+				h.log.Info("pruned ephemeral host that never connected", "host_id", hostID, "agent_id", agentID)
+				h.audit.Record(audit.Event{Actor: "system", Action: "agent.ephemeral_deleted", Result: "ok", Target: hostID, Revision: snap.Revision, Reason: "connect_timeout"})
+				h.notify(hostID)
+			}
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(protocol.RegisterResponse{
+		HostID:    res.Host.ID,
+		AgentID:   res.Host.Agent.ID,
+		NodeToken: res.NodeToken,
+		Ephemeral: res.Host.Ephemeral,
+	})
 }
 
 func randomToken(n int) string {
@@ -416,10 +587,10 @@ func (h *Hub) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many agent connections", http.StatusServiceUnavailable)
 		return
 	}
-	host, cn, err := h.agentIdentity(r)
+	host, cn, tokenHash, status, err := h.agentIdentity(r)
 	if err != nil {
 		h.audit.Record(audit.Event{Actor: "agent:" + cn, Action: "agent.register", Result: "denied", Reason: err.Error()})
-		http.Error(w, "forbidden", http.StatusForbidden)
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
 
@@ -463,6 +634,7 @@ func (h *Hub) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 		agentID:        host.Agent.ID,
 		hostID:         host.ID,
 		cn:             cn,
+		tokenHash:      tokenHash,
 		epoch:          ep,
 		tunnelID:       "t-" + randomToken(9),
 		ctx:            ctx,
@@ -509,12 +681,22 @@ func (h *Hub) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 		p.muxMu.Unlock()
 		demux.Close()
 		_ = ws.CloseNow()
+		removedCurrent := false
 		sh.mu.Lock()
 		if sh.byAgent[p.agentID] == p {
 			delete(sh.byAgent, p.agentID)
+			removedCurrent = true
 		}
 		sh.mu.Unlock()
 		h.audit.Record(audit.Event{Actor: "agent:" + p.agentID, Action: "agent.disconnect", Result: "ok", Target: p.hostID, Extra: map[string]any{"epoch": p.epoch}})
+		if removedCurrent {
+			if snap, deleted, err := h.store.DeleteEphemeralHost(p.hostID, p.agentID); err != nil {
+				h.log.Error("failed to delete ephemeral host on disconnect", "host_id", p.hostID, "agent_id", p.agentID, "err", err)
+			} else if deleted {
+				h.log.Info("ephemeral host auto-deleted on disconnect", "host_id", p.hostID, "agent_id", p.agentID, "epoch", p.epoch)
+				h.audit.Record(audit.Event{Actor: "agent:" + p.agentID, Action: "agent.ephemeral_deleted", Result: "ok", Target: p.hostID, Revision: snap.Revision, Extra: map[string]any{"epoch": p.epoch}})
+			}
+		}
 		h.notify(p.hostID)
 	}()
 

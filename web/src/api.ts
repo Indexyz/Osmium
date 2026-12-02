@@ -25,6 +25,46 @@ export interface HostItem {
   status: HostStatus;
   policy_labels: Record<string, string>;
   allowed_login_users: string[];
+  auth_key_id?: string;
+  ephemeral?: boolean;
+  registered_at?: string;
+}
+
+export type AuthKeyStatus = "active" | "used" | "expired" | "revoked";
+
+export interface AuthKeyItem {
+  id: string;
+  name: string;
+  key_prefix: string;
+  created_by: string;
+  created_at: string;
+  expires_at?: string;
+  reusable: boolean;
+  ephemeral: boolean;
+  policy_labels: Record<string, string>;
+  allowed_login_users: string[];
+  revoked: boolean;
+  revoked_at?: string;
+  used_count: number;
+  last_used_at?: string;
+  status: AuthKeyStatus;
+  active_node_count: number;
+  cleanup_at?: string;
+}
+
+export interface CreateAuthKeyPayload {
+  name: string;
+  ttl?: string;
+  expires_at?: string;
+  reusable: boolean;
+  ephemeral: boolean;
+  policy_labels: Record<string, string>;
+  allowed_login_users: string[];
+}
+
+export interface CreateAuthKeyResponse {
+  auth_key: AuthKeyItem;
+  key: string;
 }
 
 export type BackendSessionState =
@@ -469,4 +509,44 @@ export async function fetchAdminAudit(
 
 export async function logout(csrfToken: string): Promise<void> {
   await request<null>("/auth/logout", { method: "POST", csrfToken });
+}
+
+export async function fetchAdminAuthKeys(signal?: AbortSignal): Promise<AuthKeyItem[]> {
+  const data = await request<{ items?: AuthKeyItem[] }>("/api/v1/admin/auth-keys", { signal });
+  return data.items ?? [];
+}
+
+export function createAdminAuthKey(
+  payload: CreateAuthKeyPayload,
+  csrfToken: string
+): Promise<CreateAuthKeyResponse> {
+  return request<CreateAuthKeyResponse>("/api/v1/admin/auth-keys", {
+    method: "POST",
+    csrfToken,
+    body: payload,
+  });
+}
+
+export async function revokeAdminAuthKey(keyId: string, csrfToken: string): Promise<AuthKeyItem> {
+  const data = await request<{ auth_key: AuthKeyItem }>(
+    `/api/v1/admin/auth-keys/${encodeURIComponent(keyId)}/revoke`,
+    {
+      method: "POST",
+      csrfToken,
+    }
+  );
+  return data.auth_key;
+}
+
+export function deleteAdminAuthKey(
+  keyId: string,
+  csrfToken: string
+): Promise<{ deleted: string }> {
+  return request<{ deleted: string }>(
+    `/api/v1/admin/auth-keys/${encodeURIComponent(keyId)}`,
+    {
+      method: "DELETE",
+      csrfToken,
+    }
+  );
 }

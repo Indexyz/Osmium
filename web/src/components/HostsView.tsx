@@ -278,8 +278,20 @@ export default function HostsView({
                         <div className="cell-title" title={host.id}>
                           {host.display_name}
                         </div>
-                        {host.display_name !== host.id ? (
-                          <div className="cell-mono">{host.id}</div>
+                        {host.display_name !== host.id || host.auth_key_id || host.ephemeral ? (
+                          <div className="provenance-line">
+                            {host.display_name !== host.id ? (
+                              <span className="cell-mono">{host.id}</span>
+                            ) : null}
+                            {host.auth_key_id ? (
+                              <span className="provenance-tag">Key: {host.auth_key_id}</span>
+                            ) : null}
+                            {host.ephemeral ? (
+                              <span className="coss-badge coss-badge--info coss-badge--xs">
+                                Ephemeral
+                              </span>
+                            ) : null}
+                          </div>
                         ) : null}
                       </td>
                       <td>

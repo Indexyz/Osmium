@@ -59,6 +59,19 @@ func ValidID(s string) bool { return idRe.MatchString(s) }
 // wildcards, whitespace or control characters).
 func ValidPrincipal(s string) bool { return principalRe.MatchString(s) }
 
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidateSSHAddress checks that addr is a safe host:port literal for direct
 // SSH connections (no whitespace, leading '-', '%', '@' or shell metacharacters).
 func ValidateSSHAddress(addr string) error {
@@ -132,13 +145,16 @@ func (s SubjectSelector) matches(u Subject) bool {
 }
 
 // AgentBinding is the machine credential bound to a tunnel-capable host.
+// TokenHash holds the lowercase hex SHA-256 of a per-node token for Agents
+// enrolled via an Auth Key (mutually compatible with mTLS ClientCertCN).
 type AgentBinding struct {
 	ID           string `json:"id,omitempty"`
 	ClientCertCN string `json:"client_cert_cn,omitempty"`
+	TokenHash    string `json:"token_hash,omitempty"`
 }
 
 // Host is a trusted inventory entry. PolicyLabels are maintained by the
-// operator; Agent-reported labels never land here.
+// operator (or stamped from a trusted Auth Key); Agent-reported labels never land here.
 type Host struct {
 	ID                 string            `json:"id"`
 	DisplayName        string            `json:"display_name"`
@@ -149,6 +165,9 @@ type Host struct {
 	SSHHostKeys        []string          `json:"ssh_host_keys,omitempty"`
 	HostCertPrincipals []string          `json:"host_cert_principals,omitempty"`
 	Disabled           bool              `json:"disabled"`
+	AuthKeyID          string            `json:"auth_key_id,omitempty"`   // ID of the Auth Key that enrolled this node
+	Ephemeral          bool              `json:"ephemeral,omitempty"`     // when true, auto-deleted when Agent tunnel disconnects
+	RegisteredAt       *time.Time        `json:"registered_at,omitempty"` // enrollment timestamp for Auth Key nodes
 	Agent              AgentBinding      `json:"agent,omitempty"`
 
 	hostKeys   []ssh.PublicKey
@@ -200,6 +219,10 @@ func cloneHost(src *Host) *Host {
 	cp.AllowedLoginUsers = slices.Clone(src.AllowedLoginUsers)
 	cp.SSHHostKeys = slices.Clone(src.SSHHostKeys)
 	cp.HostCertPrincipals = slices.Clone(src.HostCertPrincipals)
+	if src.RegisteredAt != nil {
+		t := *src.RegisteredAt
+		cp.RegisteredAt = &t
+	}
 	cp.hostKeys = nil
 	cp.allowedSet = nil
 	return &cp
@@ -298,6 +321,7 @@ type Snapshot struct {
 	hostCAs          []ssh.PublicKey
 	hosts            map[string]*Host
 	byCN             map[string]*Host
+	byTokenHash      map[string]*Host
 	byAgentID        map[string]*Host
 	sortedHosts      []*Host
 	labelIndex       map[string]map[string][]*Host
@@ -354,6 +378,7 @@ func Build(doc Document) (*Snapshot, error) {
 		hostCAPublicKeys: slices.Clone(doc.HostCAPublicKeys),
 		hosts:            make(map[string]*Host, len(doc.Hosts)),
 		byCN:             make(map[string]*Host, len(doc.Hosts)),
+		byTokenHash:      make(map[string]*Host),
 		byAgentID:        make(map[string]*Host, len(doc.Hosts)),
 		sortedHosts:      make([]*Host, 0, len(doc.Hosts)),
 		labelIndex:       make(map[string]map[string][]*Host),
@@ -393,11 +418,18 @@ func Build(doc Document) (*Snapshot, error) {
 			return nil, fmt.Errorf("policy: duplicate host %q", h.ID)
 		}
 		if h.Agent.ID != "" {
-			if s.byAgentID[h.Agent.ID] != nil || s.byCN[h.Agent.ClientCertCN] != nil {
+			if s.byAgentID[h.Agent.ID] != nil ||
+				(h.Agent.ClientCertCN != "" && s.byCN[h.Agent.ClientCertCN] != nil) ||
+				(h.Agent.TokenHash != "" && s.byTokenHash[h.Agent.TokenHash] != nil) {
 				return nil, fmt.Errorf("policy: agent identity of host %q is not unique", h.ID)
 			}
 			s.byAgentID[h.Agent.ID] = h
-			s.byCN[h.Agent.ClientCertCN] = h
+			if h.Agent.ClientCertCN != "" {
+				s.byCN[h.Agent.ClientCertCN] = h
+			}
+			if h.Agent.TokenHash != "" {
+				s.byTokenHash[h.Agent.TokenHash] = h
+			}
 		}
 		s.hosts[h.ID] = h
 		s.sortedHosts = append(s.sortedHosts, h)
@@ -502,12 +534,18 @@ func validateAndCompileHost(h *Host, hasHostCA bool) error {
 		h.hostKeys = append(h.hostKeys, k)
 	}
 	if h.AllowsTunnel() {
-		if !idRe.MatchString(h.Agent.ID) || h.Agent.ClientCertCN == "" {
-			return fmt.Errorf("policy: host %q needs agent.id and agent.client_cert_cn", h.ID)
+		if !idRe.MatchString(h.Agent.ID) || (h.Agent.ClientCertCN == "" && !isSHA256Hex(h.Agent.TokenHash)) {
+			return fmt.Errorf("policy: host %q needs agent.id and agent.client_cert_cn (or enrolled token_hash)", h.ID)
 		}
-	} else if h.Agent.ID != "" || h.Agent.ClientCertCN != "" {
-		if !idRe.MatchString(h.Agent.ID) || h.Agent.ClientCertCN == "" {
+		if h.Agent.TokenHash != "" && !isSHA256Hex(h.Agent.TokenHash) {
+			return fmt.Errorf("policy: host %q has invalid agent.token_hash", h.ID)
+		}
+	} else if h.Agent.ID != "" || h.Agent.ClientCertCN != "" || h.Agent.TokenHash != "" {
+		if !idRe.MatchString(h.Agent.ID) || (h.Agent.ClientCertCN == "" && !isSHA256Hex(h.Agent.TokenHash)) {
 			return fmt.Errorf("policy: host %q has incomplete agent binding", h.ID)
+		}
+		if h.Agent.TokenHash != "" && !isSHA256Hex(h.Agent.TokenHash) {
+			return fmt.Errorf("policy: host %q has invalid agent.token_hash", h.ID)
 		}
 	}
 	h.lowerID = strings.ToLower(h.ID)
@@ -618,6 +656,29 @@ func (s *Snapshot) Host(id string) (*Host, bool) {
 func (s *Snapshot) HostByAgentCN(cn string) (*Host, bool) {
 	h, ok := s.byCN[cn]
 	return h, ok
+}
+
+// HostByAgentTokenHash maps the SHA-256 hex digest of an enrolled node token to its host.
+func (s *Snapshot) HostByAgentTokenHash(hash string) (*Host, bool) {
+	h, ok := s.byTokenHash[hash]
+	return h, ok
+}
+
+// HostByAgentID maps an Agent ID to its host.
+func (s *Snapshot) HostByAgentID(agentID string) (*Host, bool) {
+	h, ok := s.byAgentID[agentID]
+	return h, ok
+}
+
+// CountHostsByAuthKey returns active inventory counts grouped by AuthKeyID.
+func (s *Snapshot) CountHostsByAuthKey() map[string]int {
+	counts := make(map[string]int)
+	for _, h := range s.sortedHosts {
+		if h.AuthKeyID != "" {
+			counts[h.AuthKeyID]++
+		}
+	}
+	return counts
 }
 
 // matchingGrants returns only the grants whose subject selector matches u.
@@ -1135,6 +1196,221 @@ func (st *Store) DeleteHost(hostID string) (*Snapshot, bool, error) {
 		l(snap)
 	}
 	return snap, true, nil
+}
+
+// EnrollHost inserts a newly self-registered host without ever overwriting an
+// existing host ID. If h.ID already exists, a random suffix is appended inside
+// the store lock to prevent hijacking or concurrent collision races.
+func (st *Store) EnrollHost(h *Host) (*Snapshot, *Host, error) {
+	st.mu.Lock()
+	cp := cloneHost(h)
+	baseID := cp.ID
+	explicitName := cp.DisplayName != "" && cp.DisplayName != baseID
+	for attempt := 0; st.cur.hosts[cp.ID] != nil; attempt++ {
+		if attempt >= 16 {
+			st.mu.Unlock()
+			return nil, nil, errors.New("policy: unable to allocate unique host id")
+		}
+		prefix := baseID
+		if len(prefix) > 120 {
+			prefix = prefix[:120]
+		}
+		cp.ID = prefix + "-" + randHex(3)
+		if !explicitName {
+			cp.DisplayName = cp.ID
+		}
+	}
+	for st.cur.byAgentID[cp.Agent.ID] != nil {
+		cp.Agent.ID = "agent-" + randHex(8)
+	}
+	doc := st.cur.Document()
+	doc.Hosts = append(doc.Hosts, cp)
+	snap, err := Build(doc)
+	if err != nil {
+		st.mu.Unlock()
+		return nil, nil, err
+	}
+	enrolled := snap.hosts[cp.ID]
+	if st.persister != nil {
+		if err := st.persister.UpsertHost(enrolled); err != nil {
+			st.mu.Unlock()
+			return nil, nil, err
+		}
+	}
+	st.rev++
+	snap.Revision = st.rev
+	st.cur = snap
+	ls := slices.Clone(st.listeners)
+	hls := slices.Clone(st.hostListeners)
+	st.mu.Unlock()
+
+	if enrolled.Agent.ID != "" {
+		for _, hl := range hls {
+			hl(snap, []string{enrolled.Agent.ID})
+		}
+	}
+	for _, l := range ls {
+		l(snap)
+	}
+	return snap, cloneHost(enrolled), nil
+}
+
+// DeleteEphemeralHost deletes hostID only if it is currently marked Ephemeral
+// and (when agentID != "") still bound to agentID.
+func (st *Store) DeleteEphemeralHost(hostID, agentID string) (*Snapshot, bool, error) {
+	st.mu.Lock()
+	curH := st.cur.hosts[hostID]
+	if curH == nil || !curH.Ephemeral || (agentID != "" && curH.Agent.ID != agentID) {
+		snap := st.cur
+		st.mu.Unlock()
+		return snap, false, nil
+	}
+	doc := st.cur.Document()
+	idx := -1
+	for i, existing := range doc.Hosts {
+		if existing.ID == hostID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		snap := st.cur
+		st.mu.Unlock()
+		return snap, false, nil
+	}
+	removedAgentID := doc.Hosts[idx].Agent.ID
+	doc.Hosts = append(doc.Hosts[:idx], doc.Hosts[idx+1:]...)
+	snap, err := Build(doc)
+	if err != nil {
+		st.mu.Unlock()
+		return nil, false, err
+	}
+	if st.persister != nil {
+		if err := st.persister.DeleteHost(hostID); err != nil {
+			st.mu.Unlock()
+			return nil, false, err
+		}
+	}
+	st.rev++
+	snap.Revision = st.rev
+	st.cur = snap
+	ls := slices.Clone(st.listeners)
+	hls := slices.Clone(st.hostListeners)
+	st.mu.Unlock()
+
+	if removedAgentID != "" {
+		for _, hl := range hls {
+			hl(snap, []string{removedAgentID})
+		}
+	}
+	for _, l := range ls {
+		l(snap)
+	}
+	return snap, true, nil
+}
+
+// PruneEphemeralHosts removes all ephemeral hosts (used on Server startup after
+// a restart when no WebSocket tunnels exist yet).
+func (st *Store) PruneEphemeralHosts() ([]string, error) {
+	st.mu.Lock()
+	var removedIDs []string
+	var affectedAgents []string
+	for _, h := range st.cur.sortedHosts {
+		if h.Ephemeral {
+			removedIDs = append(removedIDs, h.ID)
+			if h.Agent.ID != "" {
+				affectedAgents = append(affectedAgents, h.Agent.ID)
+			}
+		}
+	}
+	if len(removedIDs) == 0 {
+		st.mu.Unlock()
+		return nil, nil
+	}
+	doc := st.cur.Document()
+	kept := make([]*Host, 0, len(doc.Hosts)-len(removedIDs))
+	for _, h := range doc.Hosts {
+		if !h.Ephemeral {
+			kept = append(kept, h)
+		}
+	}
+	doc.Hosts = kept
+	snap, err := Build(doc)
+	if err != nil {
+		st.mu.Unlock()
+		return nil, err
+	}
+	if st.persister != nil {
+		for _, id := range removedIDs {
+			if err := st.persister.DeleteHost(id); err != nil {
+				st.mu.Unlock()
+				return nil, err
+			}
+		}
+	}
+	st.rev++
+	snap.Revision = st.rev
+	st.cur = snap
+	ls := slices.Clone(st.listeners)
+	hls := slices.Clone(st.hostListeners)
+	st.mu.Unlock()
+
+	if len(affectedAgents) > 0 {
+		for _, hl := range hls {
+			hl(snap, affectedAgents)
+		}
+	}
+	for _, l := range ls {
+		l(snap)
+	}
+	return removedIDs, nil
+}
+
+// ReloadPreservingEnrolled replaces static policy rules from fileSnap while
+// keeping dynamically Auth-Key-enrolled hosts that do not collide with fileSnap.
+func (st *Store) ReloadPreservingEnrolled(fileSnap *Snapshot) (*Snapshot, error) {
+	st.mu.Lock()
+	doc := fileSnap.Document()
+	hasHostCA := len(doc.HostCAPublicKeys) > 0
+	for _, h := range st.cur.sortedHosts {
+		if h.AuthKeyID == "" {
+			continue
+		}
+		if fileSnap.hosts[h.ID] != nil {
+			continue
+		}
+		if h.Agent.ID != "" && fileSnap.byAgentID[h.Agent.ID] != nil {
+			continue
+		}
+		if h.Agent.ClientCertCN != "" && fileSnap.byCN[h.Agent.ClientCertCN] != nil {
+			continue
+		}
+		if h.Agent.TokenHash != "" && fileSnap.byTokenHash[h.Agent.TokenHash] != nil {
+			continue
+		}
+		if len(h.SSHHostKeys) == 0 && !hasHostCA {
+			continue
+		}
+		doc.Hosts = append(doc.Hosts, cloneHost(h))
+	}
+	snap, err := Build(doc)
+	if err != nil {
+		st.mu.Unlock()
+		return nil, err
+	}
+	st.rev++
+	snap.Revision = st.rev
+	st.cur = snap
+	p := st.persister
+	ls := slices.Clone(st.listeners)
+	st.mu.Unlock()
+	if p != nil {
+		_ = p.SaveDocument(snap.Document())
+	}
+	for _, l := range ls {
+		l(snap)
+	}
+	return snap, nil
 }
 
 // UpsertGrant atomically validates, persists and activates a single grant.

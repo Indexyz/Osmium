@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "nextNumber": 2,
+  "nextNumber": 10,
   "comments": [
     {
       "id": "c-125d90416f13",
@@ -25,6 +25,198 @@
       "sentAt": 1796117389210,
       "resolvedAt": 1796117587121,
       "resolution": "已在全部画板侧栏中移除独立的 Agent 菜单项，将隧道/smux 流状态合并展示于「设备」目录，并将该子页画板改为「活跃会话」管理页。"
+    },
+    {
+      "id": "c-0cbb7ae11d25",
+      "number": 2,
+      "body": "改成 「密钥」 吧",
+      "anchor": {
+        "artboardId": "view-auth-keys",
+        "dcId": "ak-nav-active",
+        "path": "body > div:nth-of-type(1) > aside:nth-of-type(1) > nav:nth-of-type(1) > button:nth-of-type(3)",
+        "tag": "button",
+        "text": "Auth Keys 3",
+        "html": "<button type=\"button\" class=\"nav-item nav-item--active\" data-dc-id=\"ak-nav-active\">\n          <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n            <path d=\"m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4\"></path>\n            <path d=\"m21 2-9.6 9.6\"></path>\n            <circle cx=\"7.5\" cy=\"15.5\" r=\"5.5\"></circle>\n          </svg>\n          <span>Auth Keys</span>\n          <span class=\"nav-item__count\" data-dc-id=\"ak-nav-count\">3</span>\n        </button>",
+        "rect": {
+          "x": 12,
+          "y": 168,
+          "width": 224,
+          "height": 37
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796148637289,
+      "sentAt": 1796148683216,
+      "resolvedAt": 1796149058588,
+      "resolution": "已将全套画板侧边栏导航项文案统一改为「密钥」，并同步更新面包屑与页面标题。"
+    },
+    {
+      "id": "c-dba935928765",
+      "number": 3,
+      "body": "revoked, 已经被用完，已过有效期的 key，再七天之后自动清理",
+      "anchor": {
+        "artboardId": "view-auth-keys",
+        "dcId": "row-ak-65e0a319",
+        "path": "#ak-tbody > tr:nth-of-type(5)",
+        "tag": "tr",
+        "text": "ci-runner-legacy ak-65e0a319 · osm_ak_1f44b2… 可复用 Ephemeral env=ci logins: ubuntu 2026-11-28 已吊销 0 台在线 · 历史 42 次 revoked 删除记录",
+        "html": "<tr data-status=\"inactive\" data-ephem=\"true\" data-hay=\"ci-runner-legacy ak-65e0a319 osm_ak_1f44b2 env=ci ubuntu ephemeral revoked\" data-dc-id=\"row-ak-65e0a319\">\n                  <td>\n                    <div class=\"cell-title\">ci-runner-legacy</div>\n                    <div class=\"cell-mono\">ak-65e0a319 · osm_ak_1f44b2…</div>\n                  </td>\n                  <td>\n                    <div class=\"chip-list\">\n                      <span class=\"coss-badge coss-badge--neutral\">可复用</span>\n                      <span class=\"coss-badge coss-badge--info\">Ephemeral</span>\n                    </div>\n                  </td>\n                  <td>\n                    <div class=\"chip-list\">\n                      <span class=\"coss-chip\"><span class=\"coss-chip__k\">env=</span>ci</span>\n                      <span class=\"coss-chip\"><span class=\"coss-chip__k\">logins:</span> ubuntu</span>\n                    </div>\n                  </td>\n                  <td>\n                    <span class=\"cell-mono\">2026-11-28 已吊销</span>\n                  </td>\n                  <td>\n                    <div class=\"cell-mono\">0 台在线 · 历史 42 次</div>\n                  </td>\n                  <td class=\"co",
+        "rect": {
+          "x": 281,
+          "y": 685.6953125,
+          "width": 1118,
+          "height": 77.5
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796148667202,
+      "sentAt": 1796148683216,
+      "resolvedAt": 1796149058588,
+      "resolution": "已为已吊销 (revoked)、已被用完 (used) 及已过有效期 (expired) 的密钥增加 7 天自动清理倒计时展示，并同步在后端实装 7 天自动清理逻辑。"
+    },
+    {
+      "id": "c-78c346ea28fd",
+      "number": 4,
+      "body": "精简这个说明，简单的介绍而不需要暴露内部实现",
+      "anchor": {
+        "artboardId": "view-auth-keys",
+        "dcId": "authkeys-desc",
+        "path": "body > div:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > p:nth-of-type(1)",
+        "tag": "p",
+        "text": "管理用于 osmium-agent 自助注册的 Auth Key：支持过期/永不过期、单次/可复用、自带策略标签与登录账号，以及断开即自动删除的 Ephemeral 临时节点。",
+        "html": "<p class=\"page-heading__desc\" data-dc-id=\"authkeys-desc\">\n              管理用于 osmium-agent 自助注册的 Auth Key：支持过期/永不过期、单次/可复用、自带策略标签与登录账号，以及断开即自动删除的 Ephemeral 临时节点。\n            </p>",
+        "rect": {
+          "x": 275,
+          "y": 116,
+          "width": 941.4296875,
+          "height": 20.25
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796149234037,
+      "sentAt": 1796149300098,
+      "resolvedAt": 1796149551204,
+      "resolution": "精简页面副标题为「生成并管理用于设备自助接入的注册密钥。」，移除内部实现描述与接口路径标签。"
+    },
+    {
+      "id": "c-69334ec14cac",
+      "number": 5,
+      "body": "same here",
+      "anchor": {
+        "artboardId": "view-auth-keys-create",
+        "dcId": "dialog-create-header",
+        "path": "body > div:nth-of-type(2) > section:nth-of-type(1) > header:nth-of-type(1)",
+        "tag": "header",
+        "text": "创建 Auth Key 通过此密钥注册的节点将自动打上以下可信策略标签与登录账号，并绑定该 Auth Key ID 作为来源记录。",
+        "html": "<header class=\"coss-dialog__header\" data-dc-id=\"dialog-create-header\">\n        <h2 class=\"coss-dialog__title\" id=\"dlg-title\">创建 Auth Key</h2>\n        <p class=\"coss-dialog__desc\">\n          通过此密钥注册的节点将自动打上以下可信策略标签与登录账号，并绑定该 Auth Key ID 作为来源记录。\n        </p>\n      </header>",
+        "rect": {
+          "x": 411,
+          "y": 48.625,
+          "width": 618,
+          "height": 99.75
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796149244394,
+      "sentAt": 1796149300098,
+      "resolvedAt": 1796149551204,
+      "resolution": "精简创建弹窗说明为「创建一个用于新设备自助注册的密钥。」，移除内部字段与绑定机制描述。"
+    },
+    {
+      "id": "c-ff816023ff9f",
+      "number": 6,
+      "body": "same here",
+      "anchor": {
+        "artboardId": "view-auth-keys-issued",
+        "dcId": "issued-header",
+        "path": "body > div:nth-of-type(2) > section:nth-of-type(1) > header:nth-of-type(1)",
+        "tag": "header",
+        "text": "已签发 ak-7f3a9c12 请立即复制并妥善保存 Auth Key 服务端仅存储该密钥的 SHA-256 摘要，关闭此窗口后将无法再次查看完整明文密钥。",
+        "html": "<header class=\"coss-dialog__header\" data-dc-id=\"issued-header\">\n        <div style=\"display: flex; align-items: center; gap: 8px; margin-bottom: 4px;\">\n          <span class=\"coss-badge coss-badge--ok\"><span class=\"coss-badge__dot\"></span>已签发</span>\n          <span class=\"cell-mono\">ak-7f3a9c12</span>\n        </div>\n        <h2 class=\"coss-dialog__title\">请立即复制并妥善保存 Auth Key</h2>\n        <p class=\"coss-dialog__desc\">\n          服务端仅存储该密钥的 SHA-256 摘要，关闭此窗口后将无法再次查看完整明文密钥。\n        </p>\n      </header>",
+        "rect": {
+          "x": 411,
+          "y": 177.078125,
+          "width": 618,
+          "height": 105.1953125
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796149255740,
+      "sentAt": 1796149300098,
+      "resolvedAt": 1796149551204,
+      "resolution": "精简签发弹窗提示为「此密钥仅在创建时显示一次，关闭窗口后将无法再次查看。」，移除 SHA-256 存储细节。"
+    },
+    {
+      "id": "c-2381d0bcfa4e",
+      "number": 7,
+      "body": "same here",
+      "anchor": {
+        "artboardId": "view-auth-keys-create",
+        "dcId": "field-ak-labels",
+        "path": "body > div:nth-of-type(2) > section:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(5)",
+        "tag": "div",
+        "text": "自带策略标签 (policy_labels) env=prod × role=k8s-worker × + 添加标签 由服务端强制盖章到注册主机，立即匹配对应的 Grants 授权规则（忽略 Agent 自报标签）。",
+        "html": "<div class=\"coss-field\" data-dc-id=\"field-ak-labels\">\n          <span class=\"coss-field__label\">自带策略标签 (policy_labels)</span>\n          <div class=\"chip-list\" style=\"margin-bottom: 4px;\">\n            <span class=\"coss-chip\"><span class=\"coss-chip__k\">env=</span>prod ×</span>\n            <span class=\"coss-chip\"><span class=\"coss-chip__k\">role=</span>k8s-worker ×</span>\n          </div>\n          <div style=\"display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;\">\n            <input class=\"coss-input\" type=\"text\" placeholder=\"标签键，如 az\">\n            <input class=\"coss-input\" type=\"text\" placeholder=\"标签值，如 ap-east-1a\">\n            <button type=\"button\" class=\"coss-btn\" style=\"height: 34px;\">+ 添加标签</button>\n          </div>\n          <p class=\"coss-field__hint\">由服务端强制盖章到注册主机，立即匹配对应的 Grants 授权规则（忽略 Agent 自报标签）。</p>\n        </div>",
+        "rect": {
+          "x": 433,
+          "y": 555.875,
+          "width": 574,
+          "height": 114.75
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796149274245,
+      "sentAt": 1796149300098,
+      "resolvedAt": 1796149551204,
+      "resolution": "将字段标题简化为「预设标签」（及「允许登录账号」），提示精简为「使用此密钥注册的设备将自动附带以上标签。」。"
+    },
+    {
+      "id": "c-bf84a7e87f4f",
+      "number": 8,
+      "body": "same here",
+      "anchor": {
+        "artboardId": "view-auth-keys-create",
+        "dcId": "field-ak-expiry",
+        "path": "body > div:nth-of-type(2) > section:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3)",
+        "tag": "div",
+        "text": "过期时间 永不过期 1 小时 24 小时 7 天 30 天 90 天 密钥将于 30 天后过期；过期仅阻止新节点注册，不影响已注册持久节点的日常隧道连接。",
+        "html": "<div class=\"coss-field\" data-dc-id=\"field-ak-expiry\">\n          <span class=\"coss-field__label\">过期时间</span>\n          <div class=\"segmented\" style=\"width: fit-content;\" id=\"ttl-tabs\">\n            <button type=\"button\" class=\"segmented__btn\" data-ttl=\"\">永不过期</button>\n            <button type=\"button\" class=\"segmented__btn\" data-ttl=\"1h\">1 小时</button>\n            <button type=\"button\" class=\"segmented__btn\" data-ttl=\"24h\">24 小时</button>\n            <button type=\"button\" class=\"segmented__btn\" data-ttl=\"168h\">7 天</button>\n            <button type=\"button\" class=\"segmented__btn segmented__btn--active\" data-ttl=\"720h\">30 天</button>\n            <button type=\"button\" class=\"segmented__btn\" data-ttl=\"2160h\">90 天</button>\n          </div>\n          <p class=\"coss-field__hint\" id=\"ttl-hint\">密钥将于 30 天后过期；过期仅阻止新节点注册，不影响已注册持久节点的日常隧道连接。</p>\n        </div>",
+        "rect": {
+          "x": 433,
+          "y": 359.875,
+          "width": 574,
+          "height": 81.5
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796149277384,
+      "sentAt": 1796149300098,
+      "resolvedAt": 1796149551204,
+      "resolution": "精简过期时间提示为简短到期说明（如「密钥将在 30 天后到期。」），移除隧道连接与内部机制解释。"
+    },
+    {
+      "id": "c-e486ccd78068",
+      "number": 9,
+      "body": "same here, 自动清理的规则不需要显示出来",
+      "anchor": {
+        "artboardId": "view-auth-keys",
+        "dcId": "authkeys-footer",
+        "path": "body > div:nth-of-type(1) > main:nth-of-type(1) > div:nth-of-type(1) > section:nth-of-type(2) > div:nth-of-type(3)",
+        "tag": "div",
+        "text": "共 6 个密钥 · 已吊销 (revoked)、已被用完 (used) 及已过有效期 (expired) 的密钥将在 7 天后自动清理",
+        "html": "<div class=\"coss-frame__footer\" data-dc-id=\"authkeys-footer\">\n            <span id=\"ak-meta\">共 6 个密钥 · 已吊销 (revoked)、已被用完 (used) 及已过有效期 (expired) 的密钥将在 7 天后自动清理</span>\n          </div>",
+        "rect": {
+          "x": 280,
+          "y": 866.1953125,
+          "width": 1120,
+          "height": 32.75
+        }
+      },
+      "status": "resolved",
+      "createdAt": 1796149296602,
+      "sentAt": 1796149300098,
+      "resolvedAt": 1796149551204,
+      "resolution": "精简底部栏为「共 6 个密钥」，并移除列表与卡片中关于 7 天自动清理规则的所有展示文案。"
     }
   ]
 }

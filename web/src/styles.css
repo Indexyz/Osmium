@@ -938,6 +938,62 @@ body {
   background: var(--neutral-badge-dot);
 }
 
+.coss-badge--info {
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #4338ca;
+}
+.coss-badge--info .coss-badge__dot {
+  background: #6366f1;
+}
+
+[data-theme="dark"] .coss-badge--info {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(129, 140, 248, 0.3);
+  color: #a5b4fc;
+}
+[data-theme="dark"] .coss-badge--info .coss-badge__dot {
+  background: #818cf8;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] .coss-badge--info {
+    background: rgba(99, 102, 241, 0.14);
+    border-color: rgba(129, 140, 248, 0.3);
+    color: #a5b4fc;
+  }
+  [data-theme="system"] .coss-badge--info .coss-badge__dot {
+    background: #818cf8;
+  }
+}
+
+.coss-badge--xs {
+  font-size: 10.5px;
+  padding: 1px 6px;
+}
+
+.provenance-line {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.provenance-tag {
+  align-items: center;
+  background: var(--frame-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  display: inline-flex;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  gap: 4px;
+  line-height: 1.25;
+  padding: 1px 5px;
+}
+
 .chip-list {
   display: flex;
   flex-wrap: wrap;
@@ -1163,6 +1219,238 @@ body {
   gap: 8px;
   justify-content: flex-end;
   margin-top: 18px;
+}
+
+/* Structured Auth Key Modals (coss Dialog) */
+.coss-dialog {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 20px 48px rgba(9, 9, 11, 0.22), 0 2px 6px rgba(9, 9, 11, 0.06);
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  max-width: 620px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.coss-dialog__header {
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 18px 22px 14px;
+}
+
+.coss-dialog__status-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.coss-dialog__title {
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0 0 3px;
+}
+
+.coss-dialog__desc {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+}
+
+.coss-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  overflow-y: auto;
+  padding: 18px 22px;
+}
+
+.coss-dialog__footer {
+  align-items: center;
+  background: var(--frame-bg);
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 22px;
+}
+
+.coss-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.coss-field__label {
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.coss-field__hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+
+.coss-choice-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.coss-choice-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  font: inherit;
+  gap: 3px;
+  padding: 11px 13px;
+  text-align: left;
+}
+
+.coss-choice-card--active {
+  background: var(--frame-bg);
+  border-color: var(--fg);
+  box-shadow: 0 0 0 1px var(--fg);
+}
+
+.coss-switch-card {
+  align-items: center;
+  background: var(--frame-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 12px 14px;
+}
+
+.coss-switch-card__title {
+  align-items: center;
+  display: flex;
+  gap: 7px;
+}
+
+.coss-switch {
+  background: var(--border);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 2px;
+  position: relative;
+  transition: background-color 140ms ease;
+  width: 38px;
+}
+
+.coss-switch--on {
+  background: var(--primary);
+}
+
+.coss-switch__thumb {
+  background: var(--card);
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  display: block;
+  height: 18px;
+  transition: transform 140ms ease;
+  width: 18px;
+}
+
+.coss-switch--on .coss-switch__thumb {
+  transform: translateX(16px);
+}
+
+.segmented--fit {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 32px;
+  width: fit-content;
+}
+
+.inline-add-kv {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr 1fr auto;
+}
+
+.inline-add-single {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr auto;
+}
+
+.chip-removable {
+  align-items: center;
+  display: inline-flex;
+  gap: 5px;
+}
+
+.chip-remove-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+}
+
+.chip-remove-btn:hover {
+  color: var(--fg);
+}
+
+.secret-box {
+  align-items: center;
+  background: var(--frame-bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+
+.secret-box__code {
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.code-preview {
+  background: #111318;
+  border: 1px solid #262932;
+  border-radius: 9px;
+  color: #e4e4e7;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.52;
+  margin: 0;
+  overflow-x: auto;
+  padding: 12px 14px;
+}
+
+.row-actions {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.heading-actions {
+  display: flex;
+  gap: 8px;
 }
 
 /* Embedded Multi-Tab Terminal & TerminalView */

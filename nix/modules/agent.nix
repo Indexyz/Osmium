@@ -118,6 +118,38 @@ in
             description = "Agent mTLS client private key file (reloaded automatically on mtime change).";
           };
 
+          auth_key_file = lib.mkOption {
+            type = lib.types.nullOr osmiumLib.pathStrType;
+            default = null;
+            description = "Runtime secret file containing an Osmium Auth Key (`osm_ak_...`) for self-registration.";
+          };
+
+          state_file = lib.mkOption {
+            type = lib.types.nullOr osmiumLib.pathStrType;
+            default = null;
+            example = "/var/lib/osmium-agent/state.json";
+            description = "Persistent state file storing the enrolled per-node credential (`0600`).";
+          };
+
+          host_id = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = "Optional requested host ID during Auth Key enrollment (defaults to hostname).";
+          };
+
+          display_name = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = "Optional display name reported during Auth Key enrollment.";
+          };
+
+          ssh_host_key_files = lib.mkOption {
+            type = lib.types.nullOr (lib.types.listOf osmiumLib.pathStrType);
+            default = null;
+            example = [ "/etc/ssh/ssh_host_ed25519_key.pub" ];
+            description = "Optional OpenSSH host public key files sent during Auth Key enrollment.";
+          };
+
           ssh_target = lib.mkOption {
             type = lib.types.str;
             default = "127.0.0.1:${toString defaultSshPort}";
@@ -145,17 +177,23 @@ in
       }
       {
         assertion =
-          cfg.settings.client_cert != null
-          && cfg.settings.client_cert != ""
-          && cfg.settings.client_key != null
-          && cfg.settings.client_key != "";
-        message = "services.osmium.agent: settings.client_cert and settings.client_key are required.";
+          let
+            hasCert = cfg.settings.client_cert != null && cfg.settings.client_cert != "";
+            hasKey = cfg.settings.client_key != null && cfg.settings.client_key != "";
+            hasAuthKey =
+              (cfg.settings.auth_key_file != null && cfg.settings.auth_key_file != "")
+              || (cfg.settings.state_file != null && cfg.settings.state_file != "");
+          in
+          (hasCert == hasKey) && (hasCert || hasAuthKey);
+        message = "services.osmium.agent: set either settings.client_cert + settings.client_key, or settings.auth_key_file.";
       }
     ];
 
     warnings =
       lib.optional (cfg.configFile == null && osmiumLib.isStorePathStr cfg.settings.client_key)
-        "services.osmium.agent.settings.client_key points to the world-readable Nix store (${cfg.settings.client_key}). Use a runtime secret path in production.";
+        "services.osmium.agent.settings.client_key points to the world-readable Nix store (${cfg.settings.client_key}). Use a runtime secret path in production."
+      ++ lib.optional (cfg.configFile == null && osmiumLib.isStorePathStr cfg.settings.auth_key_file)
+        "services.osmium.agent.settings.auth_key_file points to the world-readable Nix store (${cfg.settings.auth_key_file}). Use a runtime secret path in production.";
 
     users.users = lib.mkIf (cfg.user == "osmium-agent") {
       osmium-agent = {
@@ -191,6 +229,8 @@ in
         ExecStart = "${lib.getExe cfg.package} -c ${effectiveConfigFile}";
         Restart = "always";
         RestartSec = "2s";
+        StateDirectory = "osmium-agent";
+        StateDirectoryMode = "0700";
         LoadCredential = lib.mapAttrsToList (name: path: "${name}:${path}") cfg.credentials;
 
         AmbientCapabilities = [ ];

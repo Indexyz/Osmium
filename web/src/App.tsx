@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ApiError,
   fetchAdminAgents,
+  fetchAdminAuthKeys,
   fetchHostsPage,
   fetchMe,
   logout,
@@ -11,6 +12,7 @@ import {
   type HostStatus,
   type MeResponse,
 } from "./api";
+import AuthKeysView from "./components/AuthKeysView";
 import HostsView from "./components/HostsView";
 import { PanelLeftIcon, PlusIcon } from "./components/Icons";
 import LoginView, { type ThemeMode } from "./components/LoginView";
@@ -42,6 +44,7 @@ function loadInitialTheme(): ThemeMode {
 const SECTION_LABELS: Record<NavSection, [string, string]> = {
   devices: ["控制台", "设备"],
   sessions: ["控制台", "会话"],
+  "auth-keys": ["控制台", "密钥"],
   terminal: ["控制台", "Web SSH 终端"],
   users: ["控制台", "用户与授权"],
   "settings-workspace": ["设置", "工作区"],
@@ -50,15 +53,54 @@ const SECTION_LABELS: Record<NavSection, [string, string]> = {
   "settings-account": ["设置", "账号"],
 };
 
+function initialSectionFromLocation(): NavSection {
+  if (typeof window === "undefined") {
+    return "devices";
+  }
+  switch (window.location.pathname) {
+    case "/sessions":
+      return "sessions";
+    case "/keys":
+    case "/auth-keys":
+      return "auth-keys";
+    case "/users":
+      return "users";
+    case "/settings":
+      return "settings-workspace";
+    default:
+      return "devices";
+  }
+}
+
+function pathForSection(section: NavSection): string {
+  switch (section) {
+    case "sessions":
+    case "terminal":
+      return "/sessions";
+    case "auth-keys":
+      return "/keys";
+    case "users":
+      return "/users";
+    case "settings-workspace":
+    case "settings-appearance":
+    case "settings-security":
+    case "settings-account":
+      return "/settings";
+    default:
+      return "/";
+  }
+}
+
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
   const [authLoading, setAuthLoading] = useState(true);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [section, setSection] = useState<NavSection>("devices");
+  const [section, setSection] = useState<NavSection>(initialSectionFromLocation);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authKeysCount, setAuthKeysCount] = useState(0);
 
   const [filter, setFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<"" | HostStatus>("");
@@ -128,6 +170,14 @@ export default function App() {
       try {
         const info = await fetchMe(controller.signal);
         setMe(info);
+        if (!info.is_admin && (section === "auth-keys" || section === "users" || section === "settings-security")) {
+          setSection("devices");
+        }
+        if (info.is_admin) {
+          fetchAdminAuthKeys(controller.signal)
+            .then((items) => setAuthKeysCount(items.filter((k) => k.status === "active").length))
+            .catch(() => undefined);
+        }
         await loadHosts("", "", "", info.is_admin);
       } catch (err: unknown) {
         if (controller.signal.aborted) {
@@ -226,6 +276,20 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!me) {
+      return;
+    }
+    const targetPath = pathForSection(section);
+    if (typeof window !== "undefined" && window.location.pathname !== targetPath) {
+      try {
+        window.history.replaceState(null, "", targetPath);
+      } catch {
+        // ignore history errors
+      }
+    }
+  }, [me, section]);
+
   if (authLoading) {
     return (
       <div className="login-canvas">
@@ -267,6 +331,7 @@ export default function App() {
         active={section}
         devicesCount={hostsTotal}
         sessionsCount={tabs.length}
+        authKeysCount={authKeysCount}
         collapsed={sidebarCollapsed}
         mobileOpen={mobileMenuOpen}
         onNavigate={(next) => {
@@ -421,6 +486,11 @@ export default function App() {
                 }}
                 onCloseTab={handleCloseTab}
                 onGoDevices={() => setSection("devices")}
+              />
+            ) : section === "auth-keys" && me.is_admin ? (
+              <AuthKeysView
+                csrfToken={me.csrf_token ?? ""}
+                onActiveCountChange={setAuthKeysCount}
               />
             ) : section === "users" && me.is_admin ? (
               <UsersView csrfToken={me.csrf_token ?? ""} />

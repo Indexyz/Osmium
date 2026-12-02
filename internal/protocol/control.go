@@ -23,7 +23,11 @@ const (
 	SubprotocolTunnel   = "web-ssh-tunnel.v2"
 	SubprotocolTerminal = "web-ssh-terminal.v1"
 
-	TunnelPath = "/agent/v1/tunnel"
+	TunnelPath   = "/agent/v1/tunnel"
+	RegisterPath = "/agent/v1/register"
+
+	AuthKeyPrefix   = "osm_ak_"
+	NodeTokenPrefix = "osm_nt_"
 
 	// MaxControlMessage bounds a single JSON control text frame.
 	MaxControlMessage = 64 * 1024
@@ -68,6 +72,22 @@ type Welcome struct {
 	SmuxVersion    int    `json:"smux_version"`
 	PingIntervalMs int    `json:"ping_interval_ms"`
 	PingTimeoutMs  int    `json:"ping_timeout_ms"`
+}
+
+// RegisterRequest is posted to RegisterPath by an Agent enrolling via an Auth Key.
+type RegisterRequest struct {
+	HostID         string            `json:"host_id,omitempty"`
+	DisplayName    string            `json:"display_name,omitempty"`
+	SSHHostKeys    []string          `json:"ssh_host_keys,omitempty"`
+	ReportedLabels map[string]string `json:"reported_labels,omitempty"`
+}
+
+// RegisterResponse returns the enrolled Host/Agent IDs and dedicated node credential.
+type RegisterResponse struct {
+	HostID    string `json:"host_id"`
+	AgentID   string `json:"agent_id"`
+	NodeToken string `json:"node_token"`
+	Ephemeral bool   `json:"ephemeral"`
 }
 
 // SmuxParams carries bounded, server-dictated smux v2 parameters for an

@@ -39,4 +39,12 @@ func TestHandlerServesBuiltBundleAndCSP(t *testing.T) {
 			t.Fatalf("GET %s: status=%d len=%d", asset, a.Code, a.Body.Len())
 		}
 	}
+
+	for _, spa := range []string{"/keys", "/auth-keys", "/sessions"} {
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, httptest.NewRequest(http.MethodGet, spa, nil))
+		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "./assets/osmium.js") {
+			t.Fatalf("GET %s failed SPA fallback: status=%d", spa, r.Code)
+		}
+	}
 }

@@ -325,3 +325,151 @@ INSERT INTO host_labels(host_id, k, v) VALUES ('old-1', 'env', 'prod');
 		t.Fatalf("reloaded doc: ok=%v hosts=%d err=%v", ok, len(doc.Hosts), err)
 	}
 }
+
+func TestSQLiteAuthKeysAndEnrolledHostsPersistence(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "authkeys.db")
+	db, err := storage.OpenSQLite(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hk := genPubLine(t)
+	snap, err := authz.Build(authz.Document{Scope: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := authz.NewStore(snap)
+	store.SetPersister(db)
+	if err := db.SaveDocument(snap.Document()); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr, err := authz.NewAuthKeyManager(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	singleMeta, singleRaw, err := mgr.Create(now, authz.CreateAuthKeyParams{
+		Name:              "db-bootstrap",
+		CreatedBy:         "u-admin",
+		Reusable:          false,
+		Ephemeral:         false,
+		PolicyLabels:      map[string]string{"env": "prod"},
+		AllowedLoginUsers: []string{"ops"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := now.Add(24 * time.Hour)
+	reusableMeta, reusableRaw, err := mgr.Create(now, authz.CreateAuthKeyParams{
+		Name:              "ephemeral-pool",
+		CreatedBy:         "u-admin",
+		ExpiresAt:         &exp,
+		Reusable:          true,
+		Ephemeral:         true,
+		PolicyLabels:      map[string]string{"env": "prod", "pool": "workers"},
+		AllowedLoginUsers: []string{"ubuntu"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Enroll two nodes (both have empty ClientCertCN -> NULL in SQLite UNIQUE column).
+	res1, err := mgr.EnrollNode(now, singleRaw, store, authz.EnrollRequest{
+		HostID:      "db-node-1",
+		SSHHostKeys: []string{hk},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2, err := mgr.EnrollNode(now, reusableRaw, store, authz.EnrollRequest{
+		HostID:      "worker-ephem-1",
+		SSHHostKeys: []string{hk},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify SQLite never stored plaintext raw secrets in auth_keys or hosts.
+	rawCheckDB, err := sql.Open("sqlite", "file:"+filepath.ToSlash(dbPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dump strings.Builder
+	rows, err := rawCheckDB.Query(`SELECT key_hash, doc_json FROM auth_keys UNION ALL SELECT id, doc_json FROM hosts`)
+	if err != nil {
+		_ = rawCheckDB.Close()
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var a, b string
+		_ = rows.Scan(&a, &b)
+		dump.WriteString(a + b)
+	}
+	_ = rows.Close()
+	_ = rawCheckDB.Close()
+	if strings.Contains(dump.String(), singleRaw) || strings.Contains(dump.String(), reusableRaw) ||
+		strings.Contains(dump.String(), res1.NodeToken) || strings.Contains(dump.String(), res2.NodeToken) {
+		t.Fatal("SQLite persisted plaintext Auth Key or Node Token!")
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reopen DB, reload policy + AuthKeyManager, prune stale ephemeral hosts, and verify state.
+	db2, err := storage.OpenSQLite(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+
+	doc2, ok, err := db2.LoadDocument()
+	if err != nil || !ok {
+		t.Fatalf("LoadDocument: ok=%v err=%v", ok, err)
+	}
+	snap2, err := authz.Build(doc2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store2 := authz.NewStore(snap2)
+	store2.SetPersister(db2)
+
+	pruned, err := store2.PruneEphemeralHosts()
+	if err != nil || len(pruned) != 1 || pruned[0] != "worker-ephem-1" {
+		t.Fatalf("expected worker-ephem-1 pruned on startup, got %v err=%v", pruned, err)
+	}
+	h1, ok := store2.Current().Host("db-node-1")
+	if !ok || h1.AuthKeyID != singleMeta.ID || h1.Ephemeral {
+		t.Fatalf("persistent enrolled host lost provenance: %+v", h1)
+	}
+	if _, ok := store2.Current().HostByAgentTokenHash(authz.HashSecret(res1.NodeToken)); !ok {
+		t.Fatal("persistent node token hash lookup failed after restart")
+	}
+
+	mgr2, err := authz.NewAuthKeyManager(db2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Single-use key must remain exhausted after restart!
+	if _, err := mgr2.EnrollNode(now.Add(time.Minute), singleRaw, store2, authz.EnrollRequest{
+		HostID:      "db-node-dup",
+		SSHHostKeys: []string{hk},
+	}); !errors.Is(err, authz.ErrAuthKeyExhausted) {
+		t.Fatalf("single-use key reused after restart: %v", err)
+	}
+	// Reusable key still works after restart, and Delete removes it cleanly.
+	if _, err := mgr2.EnrollNode(now.Add(time.Minute), reusableRaw, store2, authz.EnrollRequest{
+		HostID:      "worker-ephem-2",
+		SSHHostKeys: []string{hk},
+	}); err != nil {
+		t.Fatalf("reusable key failed after restart: %v", err)
+	}
+	if deleted, err := mgr2.Delete(reusableMeta.ID); err != nil || !deleted {
+		t.Fatalf("Delete auth key failed: deleted=%v err=%v", deleted, err)
+	}
+	if _, ok := mgr2.Get(reusableMeta.ID); ok {
+		t.Fatal("deleted auth key still in manager")
+	}
+}

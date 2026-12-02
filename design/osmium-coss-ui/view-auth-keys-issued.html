@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium 控制台 · 一次性展示已生成 Auth Key</title>
+  <link rel="stylesheet" href="coss.css" />
+  <style>
+    .coss-sidebar { width: var(--sidebar-width); flex-basis: var(--sidebar-width); background: var(--sidebar-bg); }
+    .coss-inset { background: var(--bg); border-radius: var(--radius-inset); }
+    .coss-frame { border-radius: var(--radius-frame); }
+    .nav-item { border-radius: var(--radius-pill); }
+    .coss-btn, .search-box, .segmented, .coss-select { border-radius: var(--radius-control); }
+    .coss-btn--primary { background: var(--primary); border-color: var(--primary); }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div class="coss-shell" data-dc-id="issued-ak-shell">
+    <aside class="coss-sidebar">
+      <div class="sidebar-brand">
+        <span class="sidebar-brand__mark">Os</span>
+        <span class="sidebar-brand__name">Osmium</span>
+        <span class="sidebar-brand__scope">prod</span>
+      </div>
+      <div class="sidebar-section-label">控制台</div>
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <span>设备</span><span class="nav-item__count">18</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>
+          <span>会话</span><span class="nav-item__count">3</span>
+        </button>
+        <button type="button" class="nav-item nav-item--active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"></path><path d="m21 2-9.6 9.6"></path><circle cx="7.5" cy="15.5" r="5.5"></circle></svg>
+          <span>密钥</span><span class="nav-item__count">4</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+          <span>用户</span>
+        </button>
+      </nav>
+    </aside>
+
+    <main class="coss-inset">
+      <header class="inset-header">
+        <nav class="breadcrumb">
+          <span class="breadcrumb__muted">控制台</span>
+          <span class="breadcrumb__muted">/</span>
+          <span class="breadcrumb__current">密钥</span>
+        </nav>
+      </header>
+    </main>
+  </div>
+
+  <!-- One-time Secret Issued Modal -->
+  <div class="coss-modal-backdrop" data-dc-id="issued-ak-backdrop">
+    <section class="coss-dialog" role="dialog" aria-modal="true" data-dc-id="dialog-auth-key-issued">
+      <header class="coss-dialog__header" data-dc-id="issued-header">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+          <span class="coss-badge coss-badge--ok"><span class="coss-badge__dot"></span>已生成</span>
+          <span class="cell-mono">ak-7f3a9c12</span>
+        </div>
+        <h2 class="coss-dialog__title">请复制并保存密钥</h2>
+        <p class="coss-dialog__desc">
+          此密钥仅在创建时显示一次，关闭窗口后将无法再次查看。
+        </p>
+      </header>
+
+      <div class="coss-dialog__body" data-dc-id="issued-body">
+        <div class="secret-box" data-dc-id="issued-secret-box">
+          <code class="secret-box__code" id="raw-key">osm_ak_9d4e1f_EXAMPLE_PLACEHOLDER_ONLY_SHOWN_ONCE</code>
+          <button type="button" class="coss-btn coss-btn--primary coss-btn--sm" id="copy-key-btn" data-dc-id="btn-copy-secret">
+            复制密钥
+          </button>
+        </div>
+
+        <div class="chip-list" data-dc-id="issued-summary-chips">
+          <span class="coss-badge coss-badge--neutral">可复用</span>
+          <span class="coss-badge coss-badge--info"><span class="coss-badge__dot"></span>临时节点</span>
+          <span class="coss-chip"><span class="coss-chip__k">有效期:</span> 30 天</span>
+          <span class="coss-chip"><span class="coss-chip__k">env=</span>prod</span>
+          <span class="coss-chip"><span class="coss-chip__k">role=</span>k8s-worker</span>
+          <span class="coss-chip"><span class="coss-chip__k">logins:</span> ops, ubuntu</span>
+        </div>
+
+        <div class="coss-field" data-dc-id="issued-agent-config-snippet">
+          <span class="coss-field__label">Agent 配置示例</span>
+          <pre class="code-preview">{
+  "server_url": "wss://ssh.example.internal:8443",
+  "server_ca": "/etc/osmium-agent/agent-ca.crt",
+  "auth_key_file": "/etc/osmium-agent/auth.key",
+  "ssh_host_key_files": ["/etc/ssh/ssh_host_ed25519_key.pub"],
+  "ssh_target": "127.0.0.1:22"
+}</pre>
+          <p class="coss-field__hint">
+            将上方密钥写入目标机器的 /etc/osmium-agent/auth.key 并启动服务即可接入。
+          </p>
+        </div>
+      </div>
+
+      <footer class="coss-dialog__footer" data-dc-id="issued-footer">
+        <button type="button" class="coss-btn coss-btn--primary" data-dc-id="btn-done-issued">我已保存，完成</button>
+      </footer>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const btn = document.getElementById("copy-key-btn");
+      btn.addEventListener("click", function () {
+        btn.textContent = "已复制 ✓";
+        setTimeout(() => { btn.textContent = "复制密钥"; }, 1800);
+      });
+    })();
+  </script>
+</body>
+</html>

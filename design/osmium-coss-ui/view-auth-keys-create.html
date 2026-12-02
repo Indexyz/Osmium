@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Osmium 控制台 · 创建 Auth Key 弹窗</title>
+  <link rel="stylesheet" href="coss.css" />
+  <style>
+    .coss-sidebar { width: var(--sidebar-width); flex-basis: var(--sidebar-width); background: var(--sidebar-bg); }
+    .coss-inset { background: var(--bg); border-radius: var(--radius-inset); }
+    .coss-frame { border-radius: var(--radius-frame); }
+    .nav-item { border-radius: var(--radius-pill); }
+    .coss-btn, .search-box, .segmented, .coss-select, .coss-input { border-radius: var(--radius-control); }
+    .coss-btn--primary { background: var(--primary); border-color: var(--primary); }
+  </style>
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body>
+  <div class="coss-shell" data-dc-id="create-ak-shell">
+    <aside class="coss-sidebar">
+      <div class="sidebar-brand">
+        <span class="sidebar-brand__mark">Os</span>
+        <span class="sidebar-brand__name">Osmium</span>
+        <span class="sidebar-brand__scope">prod</span>
+      </div>
+      <div class="sidebar-section-label">控制台</div>
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <span>设备</span><span class="nav-item__count">18</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>
+          <span>会话</span><span class="nav-item__count">3</span>
+        </button>
+        <button type="button" class="nav-item nav-item--active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"></path><path d="m21 2-9.6 9.6"></path><circle cx="7.5" cy="15.5" r="5.5"></circle></svg>
+          <span>密钥</span><span class="nav-item__count">3</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+          <span>用户</span>
+        </button>
+        <button type="button" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+    </aside>
+
+    <main class="coss-inset">
+      <header class="inset-header">
+        <nav class="breadcrumb">
+          <span class="breadcrumb__muted">控制台</span>
+          <span class="breadcrumb__muted">/</span>
+          <span class="breadcrumb__current">密钥</span>
+        </nav>
+      </header>
+      <div class="inset-body">
+        <div class="page-heading">
+          <div>
+            <h1 class="page-heading__title">密钥</h1>
+            <p class="page-heading__desc">生成并管理用于设备自助接入的注册密钥。</p>
+          </div>
+          <button type="button" class="coss-btn coss-btn--primary">+ 创建密钥</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Create Auth Key Dialog -->
+  <div class="coss-modal-backdrop" data-dc-id="create-ak-backdrop">
+    <section class="coss-dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" data-dc-id="dialog-create-auth-key">
+      <header class="coss-dialog__header" data-dc-id="dialog-create-header">
+        <h2 class="coss-dialog__title" id="dlg-title">创建密钥</h2>
+        <p class="coss-dialog__desc">
+          创建一个用于新设备自助注册的密钥。
+        </p>
+      </header>
+
+      <div class="coss-dialog__body" data-dc-id="dialog-create-body">
+        <!-- 1. Name -->
+        <div class="coss-field" data-dc-id="field-ak-name">
+          <label class="coss-field__label" for="ak-name">名称 / 备注</label>
+          <input id="ak-name" class="coss-input" type="text" value="prod-k8s-workers" placeholder="例如 prod-k8s-workers" />
+        </div>
+
+        <!-- 2. Reusable vs Single-use -->
+        <div class="coss-field" data-dc-id="field-ak-reusable">
+          <span class="coss-field__label">使用次数</span>
+          <div class="coss-choice-grid" id="reuse-choices">
+            <button type="button" class="coss-choice-card" data-reuse="single" data-dc-id="choice-single-use">
+              <span class="cell-title">一次性</span>
+              <span class="coss-field__hint">仅可注册 1 台设备，使用后自动失效。</span>
+            </button>
+            <button type="button" class="coss-choice-card coss-choice-card--active" data-reuse="reusable" data-dc-id="choice-reusable">
+              <span class="cell-title">可复用</span>
+              <span class="coss-field__hint">可用于注册多台设备。</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. Expiration -->
+        <div class="coss-field" data-dc-id="field-ak-expiry">
+          <span class="coss-field__label">过期时间</span>
+          <div class="segmented" style="width: fit-content;" id="ttl-tabs">
+            <button type="button" class="segmented__btn" data-ttl="">永不过期</button>
+            <button type="button" class="segmented__btn" data-ttl="1h">1 小时</button>
+            <button type="button" class="segmented__btn" data-ttl="24h">24 小时</button>
+            <button type="button" class="segmented__btn" data-ttl="168h">7 天</button>
+            <button type="button" class="segmented__btn segmented__btn--active" data-ttl="720h">30 天</button>
+            <button type="button" class="segmented__btn" data-ttl="2160h">90 天</button>
+          </div>
+          <p class="coss-field__hint" id="ttl-hint">密钥将在 30 天后到期。</p>
+        </div>
+
+        <!-- 4. Ephemeral Node Toggle -->
+        <div class="coss-switch-card" data-dc-id="field-ak-ephemeral">
+          <div>
+            <div style="display: flex; align-items: center; gap: 7px;">
+              <span class="coss-field__label">临时节点 (Ephemeral)</span>
+              <span class="coss-badge coss-badge--info" style="font-size: 11px; padding: 1px 6px;">离线自动移除</span>
+            </div>
+            <p class="coss-field__hint" style="margin-top: 3px;">
+              设备断开连接后自动从列表中移除。
+            </p>
+          </div>
+          <button type="button" class="coss-switch coss-switch--on" id="ephem-switch" role="switch" aria-checked="true" data-dc-id="switch-ephemeral">
+            <span class="coss-switch__thumb"></span>
+          </button>
+        </div>
+
+        <!-- 5. Attached Policy Labels -->
+        <div class="coss-field" data-dc-id="field-ak-labels">
+          <span class="coss-field__label">预设标签</span>
+          <div class="chip-list" style="margin-bottom: 4px;">
+            <span class="coss-chip"><span class="coss-chip__k">env=</span>prod ×</span>
+            <span class="coss-chip"><span class="coss-chip__k">role=</span>k8s-worker ×</span>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;">
+            <input class="coss-input" type="text" placeholder="键，如 az" />
+            <input class="coss-input" type="text" placeholder="值，如 ap-east-1a" />
+            <button type="button" class="coss-btn" style="height: 34px;">+ 添加</button>
+          </div>
+          <p class="coss-field__hint">使用此密钥注册的设备将自动附带以上标签。</p>
+        </div>
+
+        <!-- 6. Allowed Linux Logins -->
+        <div class="coss-field" data-dc-id="field-ak-logins">
+          <label class="coss-field__label" for="ak-logins">允许登录账号</label>
+          <div class="chip-list" style="margin-bottom: 4px;">
+            <span class="coss-chip">ops ×</span>
+            <span class="coss-chip">ubuntu ×</span>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px;">
+            <input id="ak-logins" class="coss-input" type="text" placeholder="输入 Linux 用户名（如 deploy）…" />
+            <button type="button" class="coss-btn" style="height: 34px;">+ 添加</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="coss-dialog__footer" data-dc-id="dialog-create-footer">
+        <button type="button" class="coss-btn" data-dc-id="btn-cancel-create">取消</button>
+        <button type="button" class="coss-btn coss-btn--primary" data-dc-id="btn-submit-create">创建密钥</button>
+      </footer>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const cards = Array.from(document.querySelectorAll("#reuse-choices .coss-choice-card"));
+      cards.forEach((c) => {
+        c.addEventListener("click", () => {
+          cards.forEach((x) => x.classList.remove("coss-choice-card--active"));
+          c.classList.add("coss-choice-card--active");
+        });
+      });
+
+      const ttlTabs = Array.from(document.querySelectorAll("#ttl-tabs .segmented__btn"));
+      const ttlHint = document.getElementById("ttl-hint");
+      ttlTabs.forEach((b) => {
+        b.addEventListener("click", () => {
+          ttlTabs.forEach((x) => x.classList.remove("segmented__btn--active"));
+          b.classList.add("segmented__btn--active");
+          ttlHint.textContent = b.dataset.ttl
+            ? `密钥将在 ${b.textContent}后到期。`
+            : "密钥长期有效，可随时手动吊销。";
+        });
+      });
+
+      const sw = document.getElementById("ephem-switch");
+      sw.addEventListener("click", () => {
+        const on = !sw.classList.contains("coss-switch--on");
+        sw.classList.toggle("coss-switch--on", on);
+        sw.setAttribute("aria-checked", String(on));
+      });
+    })();
+  </script>
+</body>
+</html>

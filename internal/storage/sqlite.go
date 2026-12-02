@@ -133,6 +133,14 @@ CREATE TABLE IF NOT EXISTS cli_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_cli_tokens_exp ON cli_tokens(expires_at);
 
+CREATE TABLE IF NOT EXISTS auth_keys (
+	key_hash TEXT PRIMARY KEY,
+	key_id TEXT NOT NULL UNIQUE,
+	created_at INTEGER NOT NULL,
+	doc_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_keys_created ON auth_keys(created_at DESC);
+
 CREATE TABLE IF NOT EXISTS audit_events (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
 	id TEXT NOT NULL,
@@ -658,6 +666,49 @@ func (s *SQLiteStore) PruneAuth(now time.Time) error {
 		return err
 	}
 	_, err := s.wdb.Exec(`DELETE FROM cli_tokens WHERE expires_at <= ?`, ns)
+	return err
+}
+
+// --- authz.AuthKeyStore ---
+
+func (s *SQLiteStore) LoadAuthKeys() (map[string]*authz.AuthKey, error) {
+	rows, err := s.rdb.Query(`SELECT key_hash, doc_json FROM auth_keys`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]*authz.AuthKey)
+	for rows.Next() {
+		var k, raw string
+		if err := rows.Scan(&k, &raw); err != nil {
+			return nil, err
+		}
+		var ak authz.AuthKey
+		if err := json.Unmarshal([]byte(raw), &ak); err != nil {
+			continue
+		}
+		out[k] = &ak
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) SaveAuthKey(keyHex string, ak *authz.AuthKey) error {
+	raw, err := json.Marshal(ak)
+	if err != nil {
+		return err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	_, err = s.wdb.Exec(`INSERT INTO auth_keys(key_hash, key_id, created_at, doc_json) VALUES(?, ?, ?, ?)
+		ON CONFLICT(key_hash) DO UPDATE SET doc_json=excluded.doc_json`,
+		keyHex, ak.ID, ak.CreatedAt.UTC().UnixNano(), string(raw))
+	return err
+}
+
+func (s *SQLiteStore) DeleteAuthKey(id string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	_, err := s.wdb.Exec(`DELETE FROM auth_keys WHERE key_id = ?`, id)
 	return err
 }
 

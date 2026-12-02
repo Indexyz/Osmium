@@ -17,6 +17,7 @@ import {
 export type NavSection =
   | "devices"
   | "sessions"
+  | "auth-keys"
   | "users"
   | "terminal"
   | "settings-workspace"
@@ -29,6 +30,7 @@ interface Props {
   active: NavSection;
   devicesCount: number;
   sessionsCount: number;
+  authKeysCount?: number;
   collapsed: boolean;
   mobileOpen: boolean;
   onNavigate(section: NavSection): void;
@@ -49,6 +51,7 @@ export default function Sidebar({
   active,
   devicesCount,
   sessionsCount,
+  authKeysCount = 0,
   collapsed,
   mobileOpen,
   onNavigate,
@@ -109,6 +112,18 @@ export default function Sidebar({
             <span>会话</span>
             {sessionsCount > 0 ? <span className="nav-item__count">{sessionsCount}</span> : null}
           </button>
+
+          {me.is_admin ? (
+            <button
+              type="button"
+              className={`nav-item ${active === "auth-keys" ? "nav-item--active" : ""}`}
+              onClick={() => go("auth-keys")}
+            >
+              <KeyIcon />
+              <span>密钥</span>
+              {authKeysCount > 0 ? <span className="nav-item__count">{authKeysCount}</span> : null}
+            </button>
+          ) : null}
 
           {me.is_admin ? (
             <button

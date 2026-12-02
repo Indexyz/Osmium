@@ -52,6 +52,17 @@
           <span class="nav-item__count">3</span>
         </button>
 
+        <!-- 密钥 (Agent self-registration keys) -->
+        <button type="button" class="nav-item" data-dc-id="nav-auth-keys">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"></path>
+            <path d="m21 2-9.6 9.6"></path>
+            <circle cx="7.5" cy="15.5" r="5.5"></circle>
+          </svg>
+          <span>密钥</span>
+          <span class="nav-item__count" data-dc-id="nav-auth-keys-count">3</span>
+        </button>
+
         <!-- 用户 -->
         <button type="button" class="nav-item" data-dc-id="nav-users">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
@@ -311,10 +322,14 @@
                   </td>
                 </tr>
 
-                <tr data-status="ready" data-hay="prod-cache-redis-1 host-215 env=prod role=cache" data-dc-id="row-host-215">
+                <tr data-status="ready" data-hay="prod-cache-redis-1 host-215 env=prod role=cache ak-7f3a9c12 ephemeral" data-dc-id="row-host-215">
                   <td>
-                    <div class="cell-title">prod-cache-redis-1</div>
-                    <div class="cell-mono">host-215</div>
+                    <div class="cell-title">k8s-ephem-worker-04</div>
+                    <div class="provenance-line" data-dc-id="row-host-215-provenance">
+                      <span class="cell-mono">host-215</span>
+                      <span class="provenance-tag" title="由 Auth Key ak-7f3a9c12 注册">Key: ak-7f3a9c12</span>
+                      <span class="coss-badge coss-badge--info" style="font-size: 10.5px; padding: 1px 6px;" title="断开 WebSocket 自动删除，下次重连自动重新注册">Ephemeral</span>
+                    </div>
                   </td>
                   <td>
                     <span class="coss-badge coss-badge--ok"><span class="coss-badge__dot"></span>ready</span>

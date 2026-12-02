@@ -1,0 +1,19 @@
+{
+  "server_url": "wss://ssh.example.com:8443",
+  "server_ca": "/etc/osmium-agent/agent-ca.crt",
+  "server_name": "ssh.example.com",
+  "auth_key_file": "/etc/osmium-agent/auth.key",
+  "state_file": "/var/lib/osmium-agent/state.json",
+  "ssh_host_key_files": [
+    "/etc/ssh/ssh_host_ed25519_key.pub"
+  ],
+  "ssh_target": "127.0.0.1:22",
+  "reported_labels": {"os": "linux"},
+  "max_concurrent_streams": 32,
+  "heartbeat_interval": "45s",
+  "stream_open_timeout": "10s",
+  "tcp_dial_timeout": "5s",
+  "relay_drain_timeout": "5s",
+  "reconnect_jitter": "30s",
+  "reconnect_max_backoff": "60s"
+}

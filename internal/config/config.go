@@ -184,6 +184,12 @@ type Agent struct {
 	ServerName      string            `json:"server_name"`
 	ClientCert      string            `json:"client_cert"`
 	ClientKey       string            `json:"client_key"`
+	AuthKey         string            `json:"auth_key,omitempty"`
+	AuthKeyFile     string            `json:"auth_key_file,omitempty"`
+	StateFile       string            `json:"state_file,omitempty"`
+	HostID          string            `json:"host_id,omitempty"`
+	DisplayName     string            `json:"display_name,omitempty"`
+	SSHHostKeyFiles []string          `json:"ssh_host_key_files,omitempty"`
 	SSHTarget       string            `json:"ssh_target"`
 	Labels          map[string]string `json:"reported_labels"`
 	MaxStreams      int               `json:"max_concurrent_streams"`
@@ -259,8 +265,19 @@ func LoadAgent(path string) (*Agent, error) {
 	if err := decode(path, &c); err != nil {
 		return nil, err
 	}
-	if c.ServerURL == "" || c.ClientCert == "" || c.ClientKey == "" {
-		return nil, errors.New("config: server_url, client_cert and client_key are required")
+	if c.ServerURL == "" {
+		return nil, errors.New("config: server_url is required")
+	}
+	hasMTLS := c.ClientCert != "" || c.ClientKey != ""
+	if hasMTLS && (c.ClientCert == "" || c.ClientKey == "") {
+		return nil, errors.New("config: client_cert and client_key must be set together")
+	}
+	if c.AuthKey != "" && c.AuthKeyFile != "" {
+		return nil, errors.New("config: set at most one of auth_key or auth_key_file")
+	}
+	hasAuthKey := c.AuthKey != "" || c.AuthKeyFile != "" || c.StateFile != ""
+	if !hasMTLS && !hasAuthKey {
+		return nil, errors.New("config: either client_cert+client_key or auth_key/auth_key_file is required")
 	}
 	if c.SSHTarget == "" {
 		c.SSHTarget = "127.0.0.1:22"

@@ -6,13 +6,18 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,10 +30,26 @@ import (
 	"github.com/indexyz/osmium/internal/tunnel"
 )
 
+var errNodeTokenRejected = errors.New("agent: server rejected node token (401)")
+
+var defaultSSHHostKeyPaths = []string{
+	"/etc/ssh/ssh_host_ed25519_key.pub",
+	"/etc/ssh/ssh_host_ecdsa_key.pub",
+	"/etc/ssh/ssh_host_rsa_key.pub",
+}
+
 // Options configures the Agent.
 type Options struct {
 	ServerURL       string // wss://server:8443 (no path)
 	TLS             *tls.Config
+	AuthKey         string   // optional plaintext osm_ak_... for self-registration
+	AuthKeyFile     string   // optional path to file containing osm_ak_...
+	NodeToken       string   // optional pre-enrolled osm_nt_... token
+	StateFile       string   // optional file persisting enrolled node credentials (0600)
+	HostID          string   // optional requested host ID (defaults to sanitized hostname)
+	DisplayName     string   // optional human-readable display name
+	SSHHostKeys     []string // optional inline OpenSSH host public keys
+	SSHHostKeyFiles []string // optional paths to ssh_host_*_key.pub (auto-discovers /etc/ssh/* when empty)
 	SSHTarget       string
 	Labels          map[string]string
 	Version         string
@@ -86,6 +107,175 @@ func (o *Options) defaults() error {
 	return nil
 }
 
+type persistedState struct {
+	HostID    string `json:"host_id"`
+	AgentID   string `json:"agent_id"`
+	NodeToken string `json:"node_token"`
+}
+
+func loadStateFile(path string) (persistedState, bool) {
+	if path == "" {
+		return persistedState{}, false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return persistedState{}, false
+	}
+	var st persistedState
+	if err := json.Unmarshal(b, &st); err != nil || st.NodeToken == "" {
+		return persistedState{}, false
+	}
+	return st, true
+}
+
+func saveStateFile(path string, st persistedState) error {
+	if path == "" {
+		return nil
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func sanitizeHostname(raw string) string {
+	s := strings.TrimSpace(raw)
+	var b strings.Builder
+	lastDash := false
+	for i := 0; i < len(s) && b.Len() < 64; i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' {
+			b.WriteByte(c)
+			lastDash = (c == '-')
+		} else if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-.")
+}
+
+func resolveAuthKey(o Options) (string, error) {
+	if o.AuthKeyFile != "" {
+		b, err := os.ReadFile(o.AuthKeyFile)
+		if err != nil {
+			return "", fmt.Errorf("read auth_key_file: %w", err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	return strings.TrimSpace(o.AuthKey), nil
+}
+
+func collectSSHHostKeys(o Options) ([]string, error) {
+	var out []string
+	for _, k := range o.SSHHostKeys {
+		if k = strings.TrimSpace(k); k != "" {
+			out = append(out, k)
+		}
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	if len(o.SSHHostKeyFiles) > 0 {
+		for _, p := range o.SSHHostKeyFiles {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return nil, fmt.Errorf("read ssh_host_key_file %s: %w", p, err)
+			}
+			for _, line := range strings.Split(string(b), "\n") {
+				if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+					out = append(out, line)
+				}
+			}
+		}
+		return out, nil
+	}
+	for _, p := range defaultSSHHostKeyPaths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+				out = append(out, line)
+			}
+		}
+	}
+	return out, nil
+}
+
+func enrollWithAuthKey(ctx context.Context, client *http.Client, o Options, preferredHostID string) (protocol.RegisterResponse, error) {
+	rawKey, err := resolveAuthKey(o)
+	if err != nil {
+		return protocol.RegisterResponse{}, err
+	}
+	if rawKey == "" {
+		return protocol.RegisterResponse{}, errors.New("agent: node not enrolled and no auth_key configured")
+	}
+	hostKeys, err := collectSSHHostKeys(o)
+	if err != nil {
+		return protocol.RegisterResponse{}, err
+	}
+	hostID := strings.TrimSpace(o.HostID)
+	if hostID == "" {
+		hostID = preferredHostID
+	}
+	if hostID == "" {
+		if hn, err := os.Hostname(); err == nil {
+			hostID = sanitizeHostname(hn)
+		}
+	}
+	bodyBytes, err := json.Marshal(protocol.RegisterRequest{
+		HostID:         hostID,
+		DisplayName:    o.DisplayName,
+		SSHHostKeys:    hostKeys,
+		ReportedLabels: o.Labels,
+	})
+	if err != nil {
+		return protocol.RegisterResponse{}, err
+	}
+	regURL := "https://" + strings.TrimPrefix(o.ServerURL, "wss://") + protocol.RegisterPath
+	rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodPost, regURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return protocol.RegisterResponse{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+rawKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return protocol.RegisterResponse{}, fmt.Errorf("enroll request: %w", err)
+	}
+	defer resp.Body.Close()
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxControlMessage))
+	if err != nil {
+		return protocol.RegisterResponse{}, fmt.Errorf("enroll read response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		msg := strings.TrimSpace(string(respBytes))
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		return protocol.RegisterResponse{}, fmt.Errorf("enroll rejected (%d): %s", resp.StatusCode, msg)
+	}
+	var out protocol.RegisterResponse
+	if err := json.Unmarshal(respBytes, &out); err != nil || out.NodeToken == "" || out.HostID == "" {
+		return protocol.RegisterResponse{}, errors.New("enroll returned invalid response")
+	}
+	return out, nil
+}
+
 // Run keeps the Agent registered until ctx ends, reconnecting with anti-herd
 // random jitter and exponential backoff. Every reconnect is a new epoch; old
 // streams are never migrated.
@@ -101,10 +291,71 @@ func Run(ctx context.Context, o Options) error {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 
+	usesMTLS := o.TLS != nil && (len(o.TLS.Certificates) > 0 || o.TLS.GetClientCertificate != nil)
+	nodeToken := strings.TrimSpace(o.NodeToken)
+	preferredHostID := strings.TrimSpace(o.HostID)
+	if !usesMTLS && nodeToken == "" {
+		if st, ok := loadStateFile(o.StateFile); ok {
+			nodeToken = st.NodeToken
+			if preferredHostID == "" {
+				preferredHostID = st.HostID
+			}
+		}
+	}
+
+	enrollAndSave := func() error {
+		reg, err := enrollWithAuthKey(ctx, client, o, preferredHostID)
+		if err != nil {
+			return err
+		}
+		nodeToken = reg.NodeToken
+		if o.HostID == "" {
+			preferredHostID = reg.HostID
+		}
+		if reg.Ephemeral {
+			if o.StateFile != "" {
+				_ = os.Remove(o.StateFile)
+			}
+		} else if o.StateFile != "" {
+			if err := saveStateFile(o.StateFile, persistedState{
+				HostID:    reg.HostID,
+				AgentID:   reg.AgentID,
+				NodeToken: reg.NodeToken,
+			}); err != nil {
+				o.Log.Warn("failed to persist agent state_file", "path", o.StateFile, "err", err)
+			}
+		}
+		o.Log.Info("agent enrolled via auth key", "host_id", reg.HostID, "agent_id", reg.AgentID, "ephemeral", reg.Ephemeral)
+		return nil
+	}
+
 	backoff := time.Second
 	for {
 		start := time.Now()
-		err := runEpoch(ctx, client, o)
+		var err error
+		if !usesMTLS && nodeToken == "" {
+			err = enrollAndSave()
+		}
+		if err == nil {
+			err = runEpoch(ctx, client, o, nodeToken)
+			if errors.Is(err, errNodeTokenRejected) && !usesMTLS {
+				// Node was deleted on the server (e.g. ephemeral node disconnected
+				// or removed by admin). Clear token and re-enroll immediately if an
+				// Auth Key is available.
+				nodeToken = ""
+				if o.StateFile != "" {
+					_ = os.Remove(o.StateFile)
+				}
+				if o.AuthKey != "" || o.AuthKeyFile != "" {
+					o.Log.Info("node registration no longer present on server; re-enrolling with auth key")
+					if regErr := enrollAndSave(); regErr != nil {
+						err = regErr
+					} else {
+						err = runEpoch(ctx, client, o, nodeToken)
+					}
+				}
+			}
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -137,18 +388,25 @@ type agentMux struct {
 	expectedClose atomic.Bool
 }
 
-func runEpoch(parent context.Context, client *http.Client, o Options) error {
+func runEpoch(parent context.Context, client *http.Client, o Options, nodeToken string) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
-	dialCtx, dialCancel := context.WithTimeout(ctx, 15*time.Second)
-	ws, _, err := websocket.Dial(dialCtx, o.ServerURL+protocol.TunnelPath, &websocket.DialOptions{
+	dialOpts := &websocket.DialOptions{
 		HTTPClient:      client,
 		Subprotocols:    []string{protocol.SubprotocolTunnel},
 		CompressionMode: websocket.CompressionDisabled,
-	})
+	}
+	if nodeToken != "" {
+		dialOpts.HTTPHeader = http.Header{"Authorization": []string{"Bearer " + nodeToken}}
+	}
+	dialCtx, dialCancel := context.WithTimeout(ctx, 15*time.Second)
+	ws, resp, err := websocket.Dial(dialCtx, o.ServerURL+protocol.TunnelPath, dialOpts)
 	dialCancel()
 	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusUnauthorized && nodeToken != "" {
+			return fmt.Errorf("%w: %v", errNodeTokenRejected, err)
+		}
 		return fmt.Errorf("tunnel dial: %w", err)
 	}
 	defer ws.CloseNow()

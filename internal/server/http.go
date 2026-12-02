@@ -32,6 +32,7 @@ import (
 // Server holds the HTTP handlers.
 type Server struct {
 	Store    *authz.Store
+	AuthKeys *authz.AuthKeyManager
 	Hub      *agenthub.Hub
 	Sessions *sessions.Manager
 	Direct   *DirectCertIssuer
@@ -80,6 +81,10 @@ func (s *Server) WebHandler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/admin/cert-roles/{role_id}", s.authed(s.csrf(s.adminUpsertCertRole)))
 	mux.HandleFunc("DELETE /api/v1/admin/cert-roles/{role_id}", s.authed(s.csrf(s.adminDeleteCertRole)))
 	mux.HandleFunc("PUT /api/v1/admin/host-cas", s.authed(s.csrf(s.adminSetHostCAs)))
+	mux.HandleFunc("GET /api/v1/admin/auth-keys", s.authed(s.adminListAuthKeys))
+	mux.HandleFunc("POST /api/v1/admin/auth-keys", s.authed(s.csrf(s.adminCreateAuthKey)))
+	mux.HandleFunc("POST /api/v1/admin/auth-keys/{key_id}/revoke", s.authed(s.csrf(s.adminRevokeAuthKey)))
+	mux.HandleFunc("DELETE /api/v1/admin/auth-keys/{key_id}", s.authed(s.csrf(s.adminDeleteAuthKey)))
 	return securityHeaders(mux)
 }
 
@@ -87,10 +92,11 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// AgentHandler returns the handler for the mTLS Agent listener.
+// AgentHandler returns the handler for the TLS/mTLS Agent listener.
 func (s *Server) AgentHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+protocol.TunnelPath, s.Hub.HandleTunnel)
+	mux.HandleFunc("POST "+protocol.RegisterPath, s.Hub.HandleRegister)
 	return mux
 }
 
@@ -230,6 +236,9 @@ type hostView struct {
 	Status            string            `json:"status"`
 	PolicyLabels      map[string]string `json:"policy_labels"`
 	AllowedLoginUsers []string          `json:"allowed_login_users"`
+	AuthKeyID         string            `json:"auth_key_id,omitempty"`
+	Ephemeral         bool              `json:"ephemeral,omitempty"`
+	RegisteredAt      *time.Time        `json:"registered_at,omitempty"`
 }
 
 // parseLabelFilter parses repeated label=key=value (AND).
@@ -349,6 +358,9 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
 			Status:            entry.Status,
 			PolicyLabels:      h.PolicyLabels,
 			AllowedLoginUsers: entry.AllowedLogins,
+			AuthKeyID:         h.AuthKeyID,
+			Ephemeral:         h.Ephemeral,
+			RegisteredAt:      h.RegisteredAt,
 		})
 	}
 	out := map[string]any{"items": items, "total": page.Total}
@@ -504,18 +516,36 @@ func (s *Server) adminUpsertHost(w http.ResponseWriter, r *http.Request, rc *req
 		return
 	}
 	host.ID = hostID
+	if existing, ok := s.Store.Current().Host(hostID); ok {
+		if host.Agent.ClientCertCN == "" && host.Agent.TokenHash == "" && existing.Agent.TokenHash != "" {
+			if host.Agent.ID == "" {
+				host.Agent.ID = existing.Agent.ID
+			}
+			if host.Agent.ID == existing.Agent.ID {
+				host.Agent.TokenHash = existing.Agent.TokenHash
+			}
+		}
+		if host.AuthKeyID == "" && existing.AuthKeyID != "" {
+			host.AuthKeyID = existing.AuthKeyID
+			if host.RegisteredAt == nil {
+				host.RegisteredAt = existing.RegisteredAt
+			}
+		}
+	}
 	snap, err := s.Store.UpsertHost(&host)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 		return
 	}
 	saved, _ := snap.Host(hostID)
+	redacted := *saved
+	redacted.Agent.TokenHash = ""
 	s.Audit.Record(audit.Event{
 		Actor: "user:" + rc.subject.UserID, User: rc.subject.Name,
 		Action: "admin.host_upsert", Result: "ok", Target: hostID, Revision: snap.Revision,
 		Extra: map[string]any{"agent_id": saved.Agent.ID, "disabled": saved.Disabled},
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"host": saved, "policy_revision": snap.Revision})
+	writeJSON(w, http.StatusOK, map[string]any{"host": &redacted, "policy_revision": snap.Revision})
 }
 
 func (s *Server) adminDeleteHost(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
@@ -646,6 +676,190 @@ func (s *Server) adminSetHostCAs(w http.ResponseWriter, r *http.Request, rc *req
 		Extra: map[string]any{"count": len(body.HostCAPublicKeys)},
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"host_ca_public_keys": snap.HostCAPublicKeys(), "policy_revision": snap.Revision})
+}
+
+type authKeyView struct {
+	authz.AuthKey
+	Status          string     `json:"status"`
+	ActiveNodeCount int        `json:"active_node_count"`
+	CleanupAt       *time.Time `json:"cleanup_at,omitempty"`
+}
+
+func buildAuthKeyView(now time.Time, ak authz.AuthKey, nodeCounts map[string]int) authKeyView {
+	status := "active"
+	switch {
+	case ak.Revoked:
+		status = "revoked"
+	case ak.ExpiresAt != nil && !now.Before(*ak.ExpiresAt):
+		status = "expired"
+	case !ak.Reusable && ak.UsedCount >= 1:
+		status = "used"
+	}
+	cleanupAt, _ := ak.InactiveCleanupAt(now)
+	return authKeyView{
+		AuthKey:         ak,
+		Status:          status,
+		ActiveNodeCount: nodeCounts[ak.ID],
+		CleanupAt:       cleanupAt,
+	}
+}
+
+func (s *Server) adminListAuthKeys(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
+	if !rc.subject.IsAdmin {
+		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "admin only")
+		return
+	}
+	if s.AuthKeys == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []authKeyView{}})
+		return
+	}
+	now := time.Now().UTC()
+	raw := s.AuthKeys.ListAt(now)
+	counts := s.Store.Current().CountHostsByAuthKey()
+	items := make([]authKeyView, 0, len(raw))
+	for _, ak := range raw {
+		items = append(items, buildAuthKeyView(now, ak, counts))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) adminCreateAuthKey(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
+	if !rc.subject.IsAdmin {
+		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "admin only")
+		return
+	}
+	if s.AuthKeys == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "UNAVAILABLE", "auth key manager is not configured")
+		return
+	}
+	var body struct {
+		Name              string            `json:"name"`
+		TTL               string            `json:"ttl,omitempty"`
+		ExpiresAt         string            `json:"expires_at,omitempty"`
+		Reusable          bool              `json:"reusable"`
+		Ephemeral         bool              `json:"ephemeral"`
+		PolicyLabels      map[string]string `json:"policy_labels"`
+		AllowedLoginUsers []string          `json:"allowed_login_users"`
+	}
+	d := json.NewDecoder(io.LimitReader(r.Body, 32*1024))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&body); err != nil {
+		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "invalid auth key payload")
+		return
+	}
+	if body.TTL != "" && body.ExpiresAt != "" {
+		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "set at most one of ttl or expires_at")
+		return
+	}
+	now := time.Now().UTC()
+	var expPtr *time.Time
+	if body.TTL != "" {
+		dur, err := time.ParseDuration(body.TTL)
+		if err != nil || dur < time.Minute || dur > 10*365*24*time.Hour {
+			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "ttl must be a valid duration between 1m and 87600h")
+			return
+		}
+		exp := now.Add(dur)
+		expPtr = &exp
+	} else if body.ExpiresAt != "" {
+		exp, err := time.Parse(time.RFC3339, body.ExpiresAt)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "expires_at must be RFC 3339")
+			return
+		}
+		exp = exp.UTC()
+		expPtr = &exp
+	}
+
+	ak, rawKey, err := s.AuthKeys.Create(now, authz.CreateAuthKeyParams{
+		Name:              body.Name,
+		CreatedBy:         rc.subject.UserID,
+		ExpiresAt:         expPtr,
+		Reusable:          body.Reusable,
+		Ephemeral:         body.Ephemeral,
+		PolicyLabels:      body.PolicyLabels,
+		AllowedLoginUsers: body.AllowedLoginUsers,
+	})
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		return
+	}
+	s.Audit.Record(audit.Event{
+		Actor: "user:" + rc.subject.UserID, User: rc.subject.Name,
+		Action: "admin.auth_key_create", Result: "ok", Target: ak.ID,
+		Extra: map[string]any{
+			"name":       ak.Name,
+			"reusable":   ak.Reusable,
+			"ephemeral":  ak.Ephemeral,
+			"expires_at": ak.ExpiresAt,
+		},
+	})
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"auth_key": buildAuthKeyView(now, ak, nil),
+		"key":      rawKey,
+	})
+}
+
+func (s *Server) adminRevokeAuthKey(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
+	if !rc.subject.IsAdmin {
+		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "admin only")
+		return
+	}
+	if s.AuthKeys == nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "auth key not found")
+		return
+	}
+	id := r.PathValue("key_id")
+	if !authz.ValidID(id) {
+		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "invalid auth key id")
+		return
+	}
+	now := time.Now().UTC()
+	ak, err := s.AuthKeys.Revoke(now, id)
+	if errors.Is(err, authz.ErrAuthKeyNotFound) {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "auth key not found")
+		return
+	}
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL", "failed to revoke auth key")
+		return
+	}
+	counts := s.Store.Current().CountHostsByAuthKey()
+	s.Audit.Record(audit.Event{
+		Actor: "user:" + rc.subject.UserID, User: rc.subject.Name,
+		Action: "admin.auth_key_revoke", Result: "ok", Target: id,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"auth_key": buildAuthKeyView(now, ak, counts)})
+}
+
+func (s *Server) adminDeleteAuthKey(w http.ResponseWriter, r *http.Request, rc *reqCtx) {
+	if !rc.subject.IsAdmin {
+		writeError(w, r, http.StatusForbidden, "FORBIDDEN", "admin only")
+		return
+	}
+	if s.AuthKeys == nil {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "auth key not found")
+		return
+	}
+	id := r.PathValue("key_id")
+	if !authz.ValidID(id) {
+		writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "invalid auth key id")
+		return
+	}
+	deleted, err := s.AuthKeys.Delete(id)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "INTERNAL", "failed to delete auth key")
+		return
+	}
+	if !deleted {
+		writeError(w, r, http.StatusNotFound, "NOT_FOUND", "auth key not found")
+		return
+	}
+	s.Audit.Record(audit.Event{
+		Actor: "user:" + rc.subject.UserID, User: rc.subject.Name,
+		Action: "admin.auth_key_delete", Result: "ok", Target: id,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
 }
 
 func (s *Server) adminListCLITokens(w http.ResponseWriter, r *http.Request, rc *reqCtx) {

@@ -164,6 +164,21 @@ func runServer(cfgPath string, log *slog.Logger) error {
 	if db != nil {
 		store.SetPersister(db)
 	}
+	if pruned, err := store.PruneEphemeralHosts(); err != nil {
+		return fmt.Errorf("prune stale ephemeral hosts: %w", err)
+	} else if len(pruned) > 0 {
+		log.Info("pruned stale ephemeral hosts from previous run", "count", len(pruned))
+	}
+
+	var authKeyStore authz.AuthKeyStore
+	if db != nil {
+		authKeyStore = db
+	}
+	authKeys, err := authz.NewAuthKeyManager(authKeyStore)
+	if err != nil {
+		return err
+	}
+	authKeys.StartGC(ctx, time.Hour)
 
 	aud, err := openAudit(ctx, cfg, db, log)
 	if err != nil {
@@ -217,6 +232,7 @@ func runServer(cfgPath string, log *slog.Logger) error {
 		AcceptRate:        cfg.AgentAcceptRate,
 		AcceptBurst:       cfg.AgentAcceptBurst,
 	}, store, aud, log)
+	hub.SetAuthKeys(authKeys)
 	store.OnHostChange(func(snap *authz.Snapshot, agentIDs []string) {
 		for _, id := range agentIDs {
 			hub.ReconcileHost(snap, id)
@@ -278,9 +294,10 @@ func runServer(cfgPath string, log *slog.Logger) error {
 		}
 	})
 
-	srv := &server.Server{Store: store, Hub: hub, Sessions: mgr, Direct: directIssuer, Auth: auth, Audit: aud, Log: log, AllowedOrigins: []string{pub.Scheme + "://" + pub.Host}}
+	srv := &server.Server{Store: store, AuthKeys: authKeys, Hub: hub, Sessions: mgr, Direct: directIssuer, Auth: auth, Audit: aud, Log: log, AllowedOrigins: []string{pub.Scheme + "://" + pub.Host}}
 
-	// SIGHUP reloads policy_file (when configured) and syncs to state_db.
+	// SIGHUP reloads policy_file (when configured) and syncs to state_db while
+	// preserving dynamically Auth-Key-enrolled nodes.
 	if cfg.PolicyFile != "" {
 		hup := make(chan os.Signal, 1)
 		signal.Notify(hup, syscall.SIGHUP)
@@ -291,24 +308,33 @@ func runServer(cfgPath string, log *slog.Logger) error {
 					log.Error("policy reload failed; keeping current revision", "err", err)
 					continue
 				}
-				store.Replace(s)
-				log.Info("policy reloaded", "revision", s.Revision, "hosts", s.HostCount())
+				merged, err := store.ReloadPreservingEnrolled(s)
+				if err != nil {
+					log.Error("policy reload merge failed; keeping current revision", "err", err)
+					continue
+				}
+				log.Info("policy reloaded", "revision", merged.Revision, "hosts", merged.HostCount())
 			}
 		}()
 	}
 
-	clientCAs, err := os.ReadFile(cfg.AgentClientCA)
-	if err != nil {
-		return err
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(clientCAs) {
-		return errors.New("agent_client_ca contains no certificates")
+	agentTLS := &tls.Config{MinVersion: tls.VersionTLS12}
+	if cfg.AgentClientCA != "" {
+		clientCAs, err := os.ReadFile(cfg.AgentClientCA)
+		if err != nil {
+			return err
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(clientCAs) {
+			return errors.New("agent_client_ca contains no certificates")
+		}
+		agentTLS.ClientAuth = tls.VerifyClientCertIfGiven
+		agentTLS.ClientCAs = pool
 	}
 	agentSrv := &http.Server{
 		Addr:              cfg.AgentListen,
 		Handler:           srv.AgentHandler(),
-		TLSConfig:         &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, MinVersion: tls.VersionTLS12},
+		TLSConfig:         agentTLS,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	webSrv := &http.Server{Addr: cfg.Listen, Handler: srv.WebHandler(), ReadHeaderTimeout: 10 * time.Second}

@@ -53,6 +53,30 @@
       "group": "admin-views"
     },
     {
+      "id": "view-auth-keys",
+      "title": "侧栏新增路由 · 密钥管理列表 (/auth-keys)",
+      "file": "view-auth-keys.html",
+      "width": 1440,
+      "height": 900,
+      "group": "auth-keys"
+    },
+    {
+      "id": "view-auth-keys-create",
+      "title": "弹窗交互 · 创建 Auth Key（过期 / 复用 / Ephemeral / 自带标签与账号）",
+      "file": "view-auth-keys-create.html",
+      "width": 1440,
+      "height": 900,
+      "group": "auth-keys"
+    },
+    {
+      "id": "view-auth-keys-issued",
+      "title": "弹窗交互 · 一次性明文密钥下发与 Agent 接入配置引导",
+      "file": "view-auth-keys-issued.html",
+      "width": 1440,
+      "height": 900,
+      "group": "auth-keys"
+    },
+    {
       "id": "coss-login",
       "title": "登录页 · Web OIDC 登录 (coss Card)",
       "file": "coss-login.html",
