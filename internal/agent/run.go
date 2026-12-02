@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -169,6 +170,44 @@ func RunConfig(path, version string, log *slog.Logger) error {
 	return RunWithCLI(path, true, CLIOptions{}, version, log)
 }
 
+// agentGCPercent trades a little GC work for a smaller heap while sessions
+// are active: the Agent runs on low-memory edge devices and its data path
+// allocates almost nothing. It also lowers the runtime's minimum heap target
+// from 4 MiB to 1 MiB.
+const agentGCPercent = 25
+
+// footprint keeps the Agent's resident memory small around SSH sessions.
+type footprint struct {
+	tune  sync.Once
+	mu    sync.Mutex
+	timer *time.Timer
+}
+
+// sessionsStarting applies the GC setting on the first mux activation rather
+// than at startup: an Agent that has never carried a session stays below the
+// default 4 MiB heap target without ever starting the GC workers, which is
+// its smallest possible state. An explicit GOGC environment variable wins.
+func (f *footprint) sessionsStarting() {
+	f.tune.Do(func() {
+		if os.Getenv("GOGC") == "" {
+			debug.SetGCPercent(agentGCPercent)
+		}
+	})
+}
+
+// sessionsEnded returns freed heap to the OS shortly after a mux generation is
+// torn down. A plain GC cycle only makes the memory reusable by Go; without
+// this the idle Agent keeps the RSS of its busiest moment.
+func (f *footprint) sessionsEnded() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.timer == nil {
+		f.timer = time.AfterFunc(time.Second, debug.FreeOSMemory)
+		return
+	}
+	f.timer.Reset(time.Second)
+}
+
 // RunWithCLI loads the Agent config merged with CLI overrides and runs until
 // SIGINT/SIGTERM. Shared by `osmium agent` and standalone `osmium-agent`.
 func RunWithCLI(path string, cfgExplicit bool, cli CLIOptions, version string, log *slog.Logger) error {
@@ -198,6 +237,7 @@ func RunWithCLI(path string, cfgExplicit bool, cli CLIOptions, version string, l
 		}
 		tlsCfg.RootCAs = pool
 	}
+	var fp footprint
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err = Run(ctx, Options{
@@ -226,6 +266,8 @@ func RunWithCLI(path string, cfgExplicit bool, cli CLIOptions, version string, l
 		ReconnectMax:    cfg.ReconnectMax.D(),
 		Mux:             cfg.Smux.Mux(),
 		Log:             log,
+		OnMuxOpen:       fp.sessionsStarting,
+		OnMuxClosed:     fp.sessionsEnded,
 	})
 	if errors.Is(err, context.Canceled) {
 		return nil

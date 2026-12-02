@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -238,3 +239,127 @@ func TestDemuxWriteBuffersReturnCountExcludesHeader(t *testing.T) {
 		t.Fatalf("write after close: %v", err)
 	}
 }
+
+// chunkReader yields its data in fixed-size pieces to exercise ring wrap-around.
+type chunkReader struct {
+	data []byte
+	step int
+}
+
+func (r *chunkReader) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	n := min(len(p), r.step, len(r.data))
+	copy(p, r.data[:n])
+	r.data = r.data[n:]
+	return n, nil
+}
+
+// The ring must deliver bytes in order across wrap-around and growth, and must
+// never hold more than maxBuf unread bytes (backpressure onto the read loop).
+func TestGenPipeRingOrderGrowthAndBound(t *testing.T) {
+	const maxBuf = 4 * pipeInitialBuf
+	p := newGenPipe(maxBuf)
+	src := make([]byte, 3*1024*1024)
+	for i := range src {
+		src[i] = byte(i * 7)
+	}
+	fillErr := make(chan error, 1)
+	go func() {
+		var err error
+		for off := 0; off < len(src) && err == nil; off += 100_000 {
+			err = p.fill(context.Background(), &chunkReader{data: src[off:min(off+100_000, len(src))], step: 3001})
+		}
+		fillErr <- err
+	}()
+	var got []byte
+	buf := make([]byte, 5003)
+	for {
+		p.mu.Lock()
+		if p.n > maxBuf || len(p.buf) > maxBuf {
+			p.mu.Unlock()
+			t.Fatalf("pipe exceeded bound: n=%d cap=%d", p.n, len(p.buf))
+		}
+		p.mu.Unlock()
+		n, err := p.read(buf)
+		got = append(got, buf[:n]...)
+		if err != nil || len(got) >= len(src) {
+			break
+		}
+	}
+	if err := <-fillErr; err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, src) {
+		t.Fatalf("ring corrupted data: got %d bytes, want %d", len(got), len(src))
+	}
+}
+
+// A full pipe blocks fill until ctx ends; a closed pipe drains the rest of the
+// message instead of blocking the shared read loop, and reports EOF to readers.
+func TestGenPipeFullBlocksAndCloseDiscards(t *testing.T) {
+	p := newGenPipe(pipeInitialBuf)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err := p.fill(ctx, &chunkReader{data: make([]byte, 2*pipeInitialBuf), step: 4096})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("fill on full pipe: err=%v, want deadline exceeded", err)
+	}
+	p.mu.Lock()
+	if p.n != pipeInitialBuf {
+		t.Fatalf("unread=%d, want exactly maxBuf=%d", p.n, pipeInitialBuf)
+	}
+	p.mu.Unlock()
+
+	p.close()
+	rest := &chunkReader{data: make([]byte, 100_000), step: 4096}
+	if err := p.fill(context.Background(), rest); err != nil || len(rest.data) != 0 {
+		t.Fatalf("closed pipe must discard the message: err=%v left=%d", err, len(rest.data))
+	}
+	if n, err := p.read(make([]byte, 16)); n != 0 || err != io.EOF {
+		t.Fatalf("read after close: n=%d err=%v", n, err)
+	}
+}
+
+// Closing a generation while the read loop is mid-read must not hand the ring
+// to another generation until that read has finished.
+func TestGenPipeCloseWhileFillingDoesNotShareRing(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		p := newGenPipe(pipeInitialBuf)
+		started := make(chan struct{})
+		release := make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			done <- p.fill(context.Background(), readerFunc(func(b []byte) (int, error) {
+				close(started)
+				<-release
+				for j := range b {
+					b[j] = 0xAA
+				}
+				return len(b), io.EOF
+			}))
+		}()
+		<-started
+		p.close()
+		// A new generation started now must get a ring the old read cannot touch.
+		q := newGenPipe(pipeInitialBuf)
+		if err := q.fill(context.Background(), &chunkReader{data: bytes.Repeat([]byte{0x55}, 1000), step: 1000}); err != nil {
+			t.Fatal(err)
+		}
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		out := make([]byte, 1000)
+		n, _ := q.read(out)
+		if n != 1000 || !bytes.Equal(out, bytes.Repeat([]byte{0x55}, 1000)) {
+			t.Fatalf("iteration %d: ring shared with a retired generation", i)
+		}
+		q.close()
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }

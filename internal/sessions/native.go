@@ -15,6 +15,7 @@ import (
 	"github.com/indexyz/osmium/internal/authz"
 	"github.com/indexyz/osmium/internal/ca"
 	"github.com/indexyz/osmium/internal/sshgateway"
+	"github.com/indexyz/osmium/internal/tunnel"
 )
 
 // Session modes.
@@ -228,7 +229,9 @@ func (m *Manager) runNative(s *Session, c NativeClient) string {
 	done := make(chan copyResult, 2)
 	var authOnce sync.Once
 	go func() {
-		buf := make([]byte, 32*1024)
+		bp := tunnel.GetCopyBuf()
+		defer tunnel.PutCopyBuf(bp)
+		buf := *bp
 		for {
 			n, err := c.Read(buf)
 			if n > 0 {
@@ -252,7 +255,9 @@ func (m *Manager) runNative(s *Session, c NativeClient) string {
 		}
 	}()
 	go func() {
-		buf := make([]byte, 32*1024)
+		bp := tunnel.GetCopyBuf()
+		defer tunnel.PutCopyBuf(bp)
+		buf := *bp
 		for {
 			n, err := stream.Read(buf)
 			if n > 0 {

@@ -74,7 +74,9 @@ linux/amd64、Go 1.26 下的参考数据：
 
 - 只依赖 `internal/agent`、`internal/tunnel`、`internal/protocol`、`internal/config`，不要引入 cobra、Server、CLI、OIDC、SSH 客户端或模板相关的包。命令行参数用标准库 `flag` 解析。
 - 这几个包里不要用 `regexp`，ID 和错误码的校验都是手写的（见 `tunnel.ValidID`）。
-- 剩下的体积主要来自 Go 运行时、TLS，以及 websocket 库所需的 `net/http`。空闲时常驻内存约 7.5 MiB（amd64）。
+- 剩下的体积主要来自 Go 运行时、TLS，以及 websocket 库所需的 `net/http`。空闲时常驻内存（RSS）约 8 MiB（amd64，其中约 6.5 MiB 是可回收的二进制文件映射，匿名内存约 1.5 MiB）。
+- 数据路径不做逐帧分配：`tunnel.Demux` 把 WebSocket 帧直接流式读入环形缓冲，拷贝缓冲通过 `tunnel.GetCopyBuf`/`PutCopyBuf`（`sync.Pool`）复用。新增转发循环时沿用这两者，不要 `ws.Read` 或 `make([]byte, 32*1024)`。
+- Agent 在首次激活 smux 时把 GC 百分比设为 25（显式设置 `GOGC` 环境变量时以环境变量为准），并在 smux 休眠后调用 `debug.FreeOSMemory` 把内存归还系统。
 - 修改上述包后，运行 `make size` 对比体积，并用 `go list -deps ./cmd/osmium-agent` 确认没有引入新的依赖。
 
 - `-s -w` 去掉符号表和 DWARF。`.gopclntab` 会保留，panic 时仍有栈回溯。

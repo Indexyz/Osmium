@@ -703,7 +703,7 @@ func (m *Manager) onPolicyChange(snap *authz.Snapshot) {
 type Terminal interface {
 	State(state string)
 	Exit(reason string, status *int)
-	Output(p []byte) error // blocks for backpressure
+	Output(p []byte) error // blocks for backpressure; must not retain p
 }
 
 // Attach binds the single terminal consumer and runs the connection pipeline
@@ -893,7 +893,9 @@ func (m *Manager) run(s *Session, t Terminal) (string, *int) {
 	var outWG sync.WaitGroup
 	pump := func(r io.Reader) {
 		defer outWG.Done()
-		buf := make([]byte, 32*1024)
+		bp := tunnel.GetCopyBuf()
+		defer tunnel.PutCopyBuf(bp)
+		buf := *bp
 		for {
 			n, err := r.Read(buf)
 			if n > 0 {

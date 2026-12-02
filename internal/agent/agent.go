@@ -76,6 +76,12 @@ type Options struct {
 	Log             *slog.Logger
 	// OnReady is called (if set) when an epoch finishes registration.
 	OnReady func(epoch uint64)
+	// OnMuxOpen is called (if set) when the Server activates a smux generation,
+	// i.e. when the idle Agent starts carrying SSH sessions.
+	OnMuxOpen func()
+	// OnMuxClosed is called (if set) after a smux generation is torn down
+	// (hibernation or epoch end), when its buffers have become garbage.
+	OnMuxClosed func()
 }
 
 func (o *Options) defaults() error {
@@ -691,16 +697,23 @@ func runEpoch(parent context.Context, client *http.Client, o Options, nodeToken 
 		curMux   *agentMux
 		handlers sync.WaitGroup
 	)
+	retireMux := func(am *agentMux) {
+		if am == nil {
+			return
+		}
+		am.expectedClose.Store(true)
+		_ = am.mux.Close()
+		demux.Deactivate(am.gen)
+		if o.OnMuxClosed != nil {
+			o.OnMuxClosed()
+		}
+	}
 	closeCurrentMux := func() {
 		muxMu.Lock()
 		am := curMux
 		curMux = nil
 		muxMu.Unlock()
-		if am != nil {
-			am.expectedClose.Store(true)
-			_ = am.mux.Close()
-			demux.Deactivate(am.gen)
-		}
+		retireMux(am)
 	}
 	defer func() {
 		cancel()
@@ -772,6 +785,9 @@ func runEpoch(parent context.Context, client *http.Client, o Options, nodeToken 
 				KeepAliveTimeout:  time.Duration(v.Smux.KeepAliveTimeoutMs) * time.Millisecond,
 			}
 			closeCurrentMux()
+			if o.OnMuxOpen != nil {
+				o.OnMuxOpen()
+			}
 			pipeBuf := min(smuxCfg.MaxReceiveBuffer, 256*1024)
 			// Must activate synchronously inside the read loop so the very next
 			// binary frame carrying mux_gen=v.MuxGen is routed immediately.
@@ -840,11 +856,7 @@ func runEpoch(parent context.Context, client *http.Client, o Options, nodeToken 
 				curMux = nil
 			}
 			muxMu.Unlock()
-			if target != nil {
-				target.expectedClose.Store(true)
-				_ = target.mux.Close()
-				demux.Deactivate(target.gen)
-			}
+			retireMux(target)
 			return nil
 
 		case *protocol.SessionClose:
