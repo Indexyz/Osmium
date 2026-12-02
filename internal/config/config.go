@@ -188,6 +188,7 @@ type Agent struct {
 	ServerURL       string            `json:"server_url"` // wss://server:8443
 	ServerCA        string            `json:"server_ca"`
 	ServerName      string            `json:"server_name"`
+	DNSServer       string            `json:"dns_server,omitempty"`
 	ClientCert      string            `json:"client_cert"`
 	ClientKey       string            `json:"client_key"`
 	Token           string            `json:"token,omitempty"`
@@ -290,6 +291,11 @@ func LoadAgentRaw(path string) (*Agent, error) {
 func (c *Agent) Validate() error {
 	if c.ServerURL == "" {
 		return errors.New("config: server_url is required")
+	}
+	if c.DNSServer != "" {
+		if _, err := tunnel.NormalizeDNSServer(c.DNSServer); err != nil {
+			return fmt.Errorf("config: dns_server: %w", err)
+		}
 	}
 	hasMTLS := c.ClientCert != "" || c.ClientKey != ""
 	if hasMTLS && (c.ClientCert == "" || c.ClientKey == "") {

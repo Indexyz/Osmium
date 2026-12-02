@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -160,6 +161,29 @@ func ValidateTarget(target string) error {
 		return errors.New("target must be a configured loopback IP and valid port")
 	}
 	return nil
+}
+
+// NormalizeDNSServer validates an IP literal or IP:port DNS resolver address
+// and returns a canonical host:port string (defaulting to port 53). Hostnames
+// are rejected so DNS resolution can never recurse.
+func NormalizeDNSServer(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", errors.New("dns_server must be a literal IP or IP:port")
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		return net.JoinHostPort(ip.String(), "53"), nil
+	}
+	host, port, err := net.SplitHostPort(s)
+	if err != nil {
+		return "", errors.New("dns_server must be a literal IP or IP:port")
+	}
+	ip := net.ParseIP(host)
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 || ip == nil {
+		return "", errors.New("dns_server must be a literal IP and valid port")
+	}
+	return net.JoinHostPort(ip.String(), strconv.Itoa(n)), nil
 }
 
 // RejectStream answers a stream that could not get a slot. It reads the

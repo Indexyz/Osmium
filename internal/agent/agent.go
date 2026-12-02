@@ -15,6 +15,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -47,6 +48,7 @@ var defaultSSHHostKeyPaths = []string{
 // Options configures the Agent.
 type Options struct {
 	ServerURL       string // wss://server:8443 (no path)
+	DNSServer       string // optional upstream DNS IP or IP:port used when dialing ServerURL
 	TLS             *tls.Config
 	Token           string   // optional osm_ak_... or osm_nt_...
 	TokenFile       string   // optional path to file containing osm_ak_... or osm_nt_... (re-read on connect/reconnect)
@@ -81,6 +83,13 @@ func (o *Options) defaults() error {
 		return errors.New("agent: server_url must be wss://")
 	}
 	o.ServerURL = strings.TrimRight(o.ServerURL, "/")
+	if o.DNSServer != "" {
+		ns, err := tunnel.NormalizeDNSServer(o.DNSServer)
+		if err != nil {
+			return fmt.Errorf("agent: dns_server: %w", err)
+		}
+		o.DNSServer = ns
+	}
 	if err := tunnel.ValidateTarget(o.SSHTarget); err != nil {
 		return err
 	}
@@ -453,6 +462,32 @@ func enrollWithAuthKey(ctx context.Context, client *http.Client, o Options, rawK
 	return out, nil
 }
 
+func newHTTPTransport(o Options) *http.Transport {
+	tr := &http.Transport{TLSClientConfig: o.TLS, Proxy: http.ProxyFromEnvironment}
+	if o.DNSServer != "" {
+		dnsTarget := o.DNSServer
+		dnsTimeout := o.TCPDial
+		if dnsTimeout <= 0 {
+			dnsTimeout = 5 * time.Second
+		}
+		dnsDialer := &net.Dialer{Timeout: dnsTimeout}
+		dialer := &net.Dialer{
+			Resolver: &net.Resolver{
+				PreferGo: true,
+				Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+					proto := "udp"
+					if strings.HasPrefix(network, "tcp") {
+						proto = "tcp"
+					}
+					return dnsDialer.DialContext(ctx, proto, dnsTarget)
+				},
+			},
+		}
+		tr.DialContext = dialer.DialContext
+	}
+	return tr
+}
+
 // Run keeps the Agent registered until ctx ends, reconnecting with anti-herd
 // random jitter and exponential backoff. Every reconnect is a new epoch; old
 // streams are never migrated.
@@ -460,7 +495,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := o.defaults(); err != nil {
 		return err
 	}
-	tr := &http.Transport{TLSClientConfig: o.TLS, Proxy: http.ProxyFromEnvironment}
+	tr := newHTTPTransport(o)
 	defer tr.CloseIdleConnections()
 	client := &http.Client{
 		Transport: tr,

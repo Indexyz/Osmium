@@ -135,10 +135,10 @@ func (c *fakeNativeClient) Output() string {
 }
 
 type slowSigner struct {
-	inner      ca.Signer
-	delay      time.Duration
-	inFlight   atomic.Int32
-	maxInFlt   atomic.Int32
+	inner    ca.Signer
+	delay    time.Duration
+	inFlight atomic.Int32
+	maxInFlt atomic.Int32
 }
 
 func (s *slowSigner) SignUserCert(ctx context.Context, r ca.Request) (*ssh.Certificate, error) {

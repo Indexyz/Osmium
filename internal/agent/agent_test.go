@@ -1,10 +1,16 @@
 package agent
 
 import (
+	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"io"
 	"log/slog"
 	"maps"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,13 +211,132 @@ func TestResolveConfiguredCredentialAndCLIOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	overridden, err := LoadEffectiveConfig(cfgFile, true, CLIOptions{
+		DNSServer:      "127.0.0.1:5353",
 		TokenFile:      tokPath,
 		NodeLabelsFile: filepath.Join(dir, "labels.json"),
 	})
 	if err != nil {
 		t.Fatalf("LoadEffectiveConfig(override) failed: %v", err)
 	}
-	if overridden.TokenFile != tokPath || overridden.AuthKeyFile != "" || overridden.NodeLabelsFile != filepath.Join(dir, "labels.json") {
+	if overridden.DNSServer != "127.0.0.1:5353" || overridden.TokenFile != tokPath || overridden.AuthKeyFile != "" || overridden.NodeLabelsFile != filepath.Join(dir, "labels.json") {
 		t.Fatalf("CLI override did not replace auth_key_file cleanly: %+v", overridden)
+	}
+}
+
+func buildMockDNSAReply(query []byte, ip [4]byte) []byte {
+	if len(query) < 12 {
+		return nil
+	}
+	idx := 12
+	for idx < len(query) && query[idx] != 0 {
+		idx += 1 + int(query[idx])
+	}
+	if idx+5 > len(query) {
+		return nil
+	}
+	qEnd := idx + 5
+
+	resp := make([]byte, 0, qEnd+16)
+	resp = append(resp, query[0], query[1])
+	resp = append(resp, 0x81, 0x80, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00)
+	resp = append(resp, query[12:qEnd]...)
+	resp = append(resp, 0xc0, 0x0c, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3c, 0x00, 0x04)
+	resp = append(resp, ip[0], ip[1], ip[2], ip[3])
+	return resp
+}
+
+func TestCustomDNSServerTransport(t *testing.T) {
+	ca, err := devpki.NewCA("dns-test-ca")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvCert, err := ca.Issue("osmium-test.invalid", []string{"osmium-test.invalid"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsPair := tls.Certificate{
+		Certificate: [][]byte{srvCert.Cert.Raw},
+		PrivateKey:  srvCert.Key,
+	}
+
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	ts.TLS = &tls.Config{Certificates: []tls.Certificate{tlsPair}}
+	ts.StartTLS()
+	defer ts.Close()
+
+	u, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			if n <= 12 {
+				continue
+			}
+			qIdx := 12
+			for qIdx < n && buf[qIdx] != 0 {
+				qIdx += 1 + int(buf[qIdx])
+			}
+			if qIdx+5 > n {
+				continue
+			}
+			if buf[qIdx+1] == 0x00 && buf[qIdx+2] == 0x01 {
+				if reply := buildMockDNSAReply(buf[:n], [4]byte{127, 0, 0, 1}); reply != nil {
+					_, _ = pc.WriteTo(reply, addr)
+					continue
+				}
+			}
+			empty := make([]byte, 0, qIdx+5)
+			empty = append(empty, buf[0], buf[1], 0x81, 0x80, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+			empty = append(empty, buf[12:qIdx+5]...)
+			_, _ = pc.WriteTo(empty, addr)
+		}
+	}()
+
+	pool := x509.NewCertPool()
+	pool.AddCert(ca.Cert)
+	opts := Options{
+		ServerURL: "wss://osmium-test.invalid:" + port,
+		DNSServer: pc.LocalAddr().String(),
+		SSHTarget: "127.0.0.1:22",
+		TLS:       &tls.Config{RootCAs: pool},
+	}
+	if err := opts.defaults(); err != nil {
+		t.Fatalf("opts.defaults failed: %v", err)
+	}
+	tr := newHTTPTransport(opts)
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, Timeout: 3 * time.Second}
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://osmium-test.invalid:"+port+"/healthz", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("HTTPS request via custom DNS server failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status %d", resp.StatusCode)
 	}
 }

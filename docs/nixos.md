@@ -183,6 +183,8 @@ Server 的所有私钥与凭据均通过运行时文件路径读取（`*_file` /
       settings = {
         server_url = "wss://ssh.example.com:8443";
         server_ca = "/etc/osmium-agent/agent-ca.crt";
+        # 可选：指定用于解析 server_url 的自定义 DNS 服务器（IP 或 IP:port）
+        # dns_server = "127.0.0.1:5353";
         # 直接使用运行时文件路径（而非 LoadCredential）可保留 osmium-agent 基于 mtime 的零重启证书热重载；
         # 若使用 Auth Key 或预置 Node Token 接入，可改设 token_file = config.sops.secrets."osmium-agent/token".path;
         client_cert = config.sops.secrets."osmium-agent/client.crt".path;

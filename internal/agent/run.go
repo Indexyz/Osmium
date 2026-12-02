@@ -91,6 +91,7 @@ type CLIOptions struct {
 	ServerURL      string
 	ServerCA       string
 	ServerName     string
+	DNSServer      string
 	TokenFile      string
 	NodeLabelsFile string
 	StateFile      string
@@ -130,6 +131,9 @@ func LoadEffectiveConfig(path string, cfgExplicit bool, cli CLIOptions) (*config
 	}
 	if cli.ServerName != "" {
 		cfg.ServerName = cli.ServerName
+	}
+	if cli.DNSServer != "" {
+		cfg.DNSServer = cli.DNSServer
 	}
 	if cli.TokenFile != "" {
 		cfg.TokenFile = cli.TokenFile
@@ -198,6 +202,7 @@ func RunWithCLI(path string, cfgExplicit bool, cli CLIOptions, version string, l
 	defer stop()
 	err = Run(ctx, Options{
 		ServerURL:       cfg.ServerURL,
+		DNSServer:       cfg.DNSServer,
 		TLS:             tlsCfg,
 		Token:           cfg.Token,
 		TokenFile:       cfg.TokenFile,

@@ -45,13 +45,13 @@ var (
 
 // Config tunes the hub.
 type Config struct {
-	ServerID          string
-	Mux               tunnel.MuxConfig
-	HelloTimeout      time.Duration
-	PingInterval      time.Duration // advertised to Agents in agent.welcome
-	HeartbeatTimeout  time.Duration // liveness timeout without Ping or frames
-	MuxIdleTTL        time.Duration // idle delay after last stream before hibernating smux (0 = keep open)
-	StreamOpen        time.Duration
+	ServerID              string
+	Mux                   tunnel.MuxConfig
+	HelloTimeout          time.Duration
+	PingInterval          time.Duration // advertised to Agents in agent.welcome
+	HeartbeatTimeout      time.Duration // liveness timeout without Ping or frames
+	MuxIdleTTL            time.Duration // idle delay after last stream before hibernating smux (0 = keep open)
+	StreamOpen            time.Duration
 	MaxStreams            int           // per Agent epoch, pending + active
 	MaxPendingStreams     int           // per Agent epoch, unauthenticated streams (protects sshd MaxStartups)
 	AcceptRate            float64       // max new Agent tunnels per second (0 = unlimited)

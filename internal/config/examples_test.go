@@ -65,4 +65,14 @@ func TestLoadAgentAuthModes(t *testing.T) {
 	if _, err := config.LoadAgent(write("bad-lbl-val.json", `{"server_url":"wss://s:8443","token_file":"/t","node_labels":{"az":"bad\nval"}}`)); err == nil {
 		t.Fatal("accepted control character in inline node_labels value")
 	}
+	// Valid dns_server (IP and IP:port) must succeed; hostname or bad port must fail.
+	if cfg, err := config.LoadAgent(write("dns-ok.json", `{"server_url":"wss://s:8443","token_file":"/t","dns_server":"127.0.0.1:5353"}`)); err != nil || cfg.DNSServer != "127.0.0.1:5353" {
+		t.Fatalf("LoadAgent(dns_server) got cfg=%+v err=%v", cfg, err)
+	}
+	if _, err := config.LoadAgent(write("dns-bad-host.json", `{"server_url":"wss://s:8443","token_file":"/t","dns_server":"dns.example.com:53"}`)); err == nil {
+		t.Fatal("accepted hostname in dns_server")
+	}
+	if _, err := config.LoadAgent(write("dns-bad-port.json", `{"server_url":"wss://s:8443","token_file":"/t","dns_server":"127.0.0.1:99999"}`)); err == nil {
+		t.Fatal("accepted out-of-range port in dns_server")
+	}
 }

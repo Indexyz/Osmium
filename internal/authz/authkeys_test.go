@@ -61,11 +61,11 @@ func TestAuthKeyLifecycleAndNegativeCases(t *testing.T) {
 	// Concurrent single-use race: 12 goroutines try to enroll with singleRaw simultaneously;
 	// exactly 1 must succeed and 11 must fail with ErrAuthKeyExhausted.
 	var (
-		wg      sync.WaitGroup
-		okCount atomic.Int32
-		exCount atomic.Int32
+		wg       sync.WaitGroup
+		okCount  atomic.Int32
+		exCount  atomic.Int32
 		firstRes *EnrollResult
-		resMu   sync.Mutex
+		resMu    sync.Mutex
 	)
 	for i := range 12 {
 		wg.Add(1)

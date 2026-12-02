@@ -135,11 +135,11 @@ func (m *managedAgent) Signers() ([]ssh.Signer, error) {
 	return r.Signers()
 }
 
-func (m *managedAgent) Add(agent.AddedKey) error              { return errAgentReadOnly }
-func (m *managedAgent) Remove(ssh.PublicKey) error            { return errAgentReadOnly }
-func (m *managedAgent) RemoveAll() error                      { return errAgentReadOnly }
-func (m *managedAgent) Lock([]byte) error                     { return errAgentReadOnly }
-func (m *managedAgent) Unlock([]byte) error                   { return errAgentReadOnly }
+func (m *managedAgent) Add(agent.AddedKey) error   { return errAgentReadOnly }
+func (m *managedAgent) Remove(ssh.PublicKey) error { return errAgentReadOnly }
+func (m *managedAgent) RemoveAll() error           { return errAgentReadOnly }
+func (m *managedAgent) Lock([]byte) error          { return errAgentReadOnly }
+func (m *managedAgent) Unlock([]byte) error        { return errAgentReadOnly }
 func (m *managedAgent) Extension(string, []byte) ([]byte, error) {
 	return nil, agent.ErrExtensionUnsupported
 }

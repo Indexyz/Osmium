@@ -54,14 +54,14 @@ type Signer interface {
 
 // StepConfig configures the step-ca client.
 type StepConfig struct {
-	URL              string // e.g. https://ca.internal:9000
-	RootCAFile       string // PEM bundle trusted for the CA's TLS identity
-	ProvisionerName  string // JWK provisioner name (token iss)
-	JWKFile          string // provisioner private JWK (plain or JWE-encrypted)
-	JWKPasswordFile  string // password for an encrypted JWK
-	Audience         string // default URL + "/1.0/ssh/sign"
-	SignPath         string // default "/1.0/ssh/sign"
-	ValidBefore      string // optional; passed to step-ca as validBefore (e.g. "60s")
+	URL                   string // e.g. https://ca.internal:9000
+	RootCAFile            string // PEM bundle trusted for the CA's TLS identity
+	ProvisionerName       string // JWK provisioner name (token iss)
+	JWKFile               string // provisioner private JWK (plain or JWE-encrypted)
+	JWKPasswordFile       string // password for an encrypted JWK
+	Audience              string // default URL + "/1.0/ssh/sign"
+	SignPath              string // default "/1.0/ssh/sign"
+	ValidBefore           string // optional; passed to step-ca as validBefore (e.g. "60s")
 	Timeout               time.Duration
 	UserCAPublicKeys      []string // authorized_keys lines of the trusted SSH User CA
 	MaxLifetime           time.Duration

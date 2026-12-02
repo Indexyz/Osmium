@@ -106,6 +106,13 @@ in
             description = "Optional TLS SNI / server name override.";
           };
 
+          dns_server = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            example = "127.0.0.1:5353";
+            description = "Optional custom DNS resolver (`IP` or `IP:port`) used by osmium-agent when resolving `server_url`.";
+          };
+
           client_cert = lib.mkOption {
             type = lib.types.nullOr osmiumLib.pathStrType;
             default = null;

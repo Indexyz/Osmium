@@ -133,6 +133,7 @@
             settings = {
               server_url = "wss://ssh.example.com:8443";
               server_ca = "/etc/osmium-agent/ca.crt";
+              dns_server = "127.0.0.1:5353";
               client_cert = "/run/secrets/agent.crt";
               client_key = "/run/secrets/agent.key";
               node_labels_file = "/run/osmium-agent/labels";
@@ -344,6 +345,7 @@
 
               echo "2. Checking derived agent ssh_target and labels..."
               test "$(jq -r '.ssh_target' ${agentJsonFile})" = "127.0.0.1:2222"
+              test "$(jq -r '.dns_server' ${agentJsonFile})" = "127.0.0.1:5353"
               test "$(jq -r '.reported_labels.os' ${agentJsonFile})" = "nixos"
               test "$(jq -r '.policy_file' ${serverJsonFile})" = "/etc/osmium/policy.json"
               test "$(jq -r '.policy_file_reload' ${serverJsonFile})" = "declarative"

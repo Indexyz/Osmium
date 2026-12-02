@@ -388,3 +388,23 @@ func TestValidateTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeDNSServer(t *testing.T) {
+	for _, bad := range []string{"", "   ", "dns.example.com", "dns.example.com:53", "localhost:5353", "127.0.0.1:0", "127.0.0.1:70000", "[::1]", "127.0.0.1:abc"} {
+		if _, err := NormalizeDNSServer(bad); err == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+	cases := map[string]string{
+		"127.0.0.1:5353": "127.0.0.1:5353",
+		"119.29.29.29":   "119.29.29.29:53",
+		"::1":            "[::1]:53",
+		"[::1]:5353":     "[::1]:5353",
+	}
+	for in, want := range cases {
+		got, err := NormalizeDNSServer(in)
+		if err != nil || got != want {
+			t.Fatalf("NormalizeDNSServer(%q) = (%q, %v), want (%q, nil)", in, got, err, want)
+		}
+	}
+}
