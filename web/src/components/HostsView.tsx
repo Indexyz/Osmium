@@ -224,7 +224,7 @@ export default function HostsView({
               value={filter}
               onChange={(e) => onFilterChange(e.target.value)}
               placeholder="label 过滤或关键字，例如 env=prod role=web prod-1"
-              aria-label="按策略标签或主机名称过滤"
+              aria-label="按策略标签、标签值或主机名称过滤"
             />
             <button type="submit" className="coss-btn coss-btn--sm" style={{ height: "22px", padding: "0 7px", fontSize: "11px" }}>
               查询

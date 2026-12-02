@@ -216,6 +216,22 @@ type Host struct {
 	allowedSet map[string]struct{}
 	lowerID    string
 	lowerName  string
+	// lowerLabelValues holds the lowercased PolicyLabels values for keyword search.
+	lowerLabelValues []string
+}
+
+// matchesKeyword reports whether the lowercased needle is a substring of the
+// host ID, display name or any policy label value.
+func (h *Host) matchesKeyword(needle string) bool {
+	if strings.Contains(h.lowerID, needle) || strings.Contains(h.lowerName, needle) {
+		return true
+	}
+	for _, v := range h.lowerLabelValues {
+		if strings.Contains(v, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // EffectiveMode returns the normalized connection mode ("tunnel", "direct", or "both").
@@ -612,6 +628,12 @@ func validateAndCompileHost(h *Host, hasHostCA bool) error {
 	}
 	h.lowerID = strings.ToLower(h.ID)
 	h.lowerName = strings.ToLower(h.DisplayName)
+	h.lowerLabelValues = h.lowerLabelValues[:0]
+	for _, v := range h.PolicyLabels {
+		if v != "" {
+			h.lowerLabelValues = append(h.lowerLabelValues, strings.ToLower(v))
+		}
+	}
 	return nil
 }
 
@@ -961,7 +983,7 @@ func (s *Snapshot) VisibleHosts(u Subject) []*Host {
 // HostPageQuery filters and paginates visible hosts for a user.
 type HostPageQuery struct {
 	Labels     map[string]string
-	Query      string // case-insensitive substring on ID or DisplayName
+	Query      string // case-insensitive substring on ID, DisplayName or any policy label value
 	Status     string // optional: "ready", "direct", "offline", "disabled"
 	TunnelOnly bool   // omit direct-only hosts and report offline dual-mode hosts as "offline"
 	Cursor     string // exclusive lower bound on host.ID
@@ -1041,7 +1063,7 @@ func (s *Snapshot) VisibleHostsPage(u Subject, q HostPageQuery, statusFn func(*H
 				continue
 			}
 		}
-		if needle != "" && !strings.Contains(h.lowerID, needle) && !strings.Contains(h.lowerName, needle) {
+		if needle != "" && !h.matchesKeyword(needle) {
 			continue
 		}
 		logins := allowedLoginsFromGrants(grants, h)

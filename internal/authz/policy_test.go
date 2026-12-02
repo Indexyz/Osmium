@@ -192,6 +192,45 @@ func TestIndexedPaginationAndHostCAValidation(t *testing.T) {
 	}
 }
 
+func TestVisibleHostsPageKeywordMatchesLabelValue(t *testing.T) {
+	host := func(id, name string, labels map[string]string) *Host {
+		return &Host{
+			ID: id, DisplayName: name, PolicyLabels: labels,
+			AllowedLoginUsers: []string{"ops"},
+			Agent:             AgentBinding{ID: "agent-" + id, ClientCertCN: "agent-" + id},
+		}
+	}
+	snap, err := Build(Document{
+		Scope:            "kw",
+		HostCAPublicKeys: []string{hostKey},
+		Hosts: []*Host{
+			host("h1", "alpha", map[string]string{"label_a": "Test1"}),
+			host("h2", "beta", map[string]string{"label_a": "other"}),
+			// Matches the keyword but is not granted to alice: must stay hidden.
+			host("h3", "gamma", map[string]string{"label_a": "test1"}),
+		},
+		Grants: []Grant{{
+			ID:       "g",
+			Subjects: []SubjectSelector{{UserID: "u-alice"}},
+			Hosts:    HostSelector{IDs: []string{"h1", "h2"}},
+			Logins:   []string{"ops"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kw := range []string{"test1", "TEST", "est1"} {
+		p := snap.VisibleHostsPage(alice, HostPageQuery{Query: kw}, nil)
+		if p.Total != 1 || len(p.Items) != 1 || p.Items[0].Host.ID != "h1" {
+			t.Fatalf("query %q: got %+v, want only h1", kw, p)
+		}
+	}
+	// Label keys are not searched by keyword.
+	if p := snap.VisibleHostsPage(alice, HostPageQuery{Query: "label_a"}, nil); p.Total != 0 {
+		t.Fatalf("label key matched keyword: %+v", p)
+	}
+}
+
 func TestDirectHostAndCertRolePolicy(t *testing.T) {
 	raw := `{
 		"scope": "t1",
