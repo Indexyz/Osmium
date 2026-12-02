@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.3.0
+
+### Minor Changes
+
+- [`9c47cb5`](https://github.com/Indexyz/Osmium/commit/9c47cb52a4b86c0add4e1e5e4132dd2ccbf71a6b) Thanks [@5aaee9](https://github.com/5aaee9)! - 采用 coss.com/ui 设计体系与侧边栏壳层重构 Web 控制台默认界面：
+
+  - **全新控制台壳层与主题**：引入 `Sidebar` + `SidebarInset` + `Frame` 卡片化表格布局，支持浅色（默认）、深色与跟随系统三种外观模式，并统一 Web OIDC 登录页、`/auth/cli` 与回环回调页视觉风格；
+  - **设备与内嵌多标签终端**：在「设备」目录中合并展示在线 Agent 的 `smux v2` 复用流状态并支持管理员在线注册/移除设备；连接 Web SSH 时采用内嵌多标签页承载 `Ghostty` 终端，切换侧栏页面不中断活跃连接，支持收起侧栏进入专注模式；
+  - **管理与安全子页**：补齐「会话」活跃连接管理、「用户」授权规则（新增 `GET /api/v1/admin/grants`）与 CLI 令牌清单/一键吊销用户，以及「设置」下的工作区、外观、访问与安全（Host CA、直连角色 `cert_roles`、审计检索）和账号页面。
+
+- [`40df787`](https://github.com/Indexyz/Osmium/commit/40df787ba56fa8eae2dce90cf81a67a70086d25c) Thanks [@5aaee9](https://github.com/5aaee9)! - 新增基于 `flake-parts` 的 Nix Flake 软件包构建、开发环境与声明式 NixOS 模块：
+
+  - **软件包与开发工具链**：导出 `packages.<system>.{default,osmium,osmium-agent,osmium-web}`（从源码构建前端并嵌入二进制、运行 Vitest 与 Go 单测、安装 `bash`/`zsh`/`fish` 补全）、`overlays.default`、`formatter`（`nixfmt`）与 `devShells.default`。
+  - **声明式 NixOS 模块（`nixosModules.{default,server,agent,openssh}`）**：提供统一命名空间 `services.osmium.{server,agent,openssh}`，支持 Server 声明式策略 `SIGHUP` 热重载、`LoadCredential` / `sops-nix` / `agenix` 密钥隔离、低端口能力自动按需授予、Agent 自动适配 `sshd` 端口与 `GOMEMLIMIT`，以及对接 NixOS 原生 `authorizedPrincipals` 的目标机 `TrustedUserCAKeys` / 角色 principal / `HostCertificate` 集成（保留现有应急认证）。
+  - **校验与文档**：新增 `nix flake check`（覆盖构建、`osmium-agent` 体积与依赖边界、NixOS 正负向断言、Go 配置解析与真实 `sshd -t`/`sshd -T` 检查）及中文文档 `docs/nixos.md`。
+
+### Patch Changes
+
+- [`2aa9d9f`](https://github.com/Indexyz/Osmium/commit/2aa9d9fe6f00d73574fb3443a9ce3d8b849d257a) Thanks [@5aaee9](https://github.com/5aaee9)! - 支持为 `osmium-agent` / `osmium agent` 配置自定义上游 DNS 服务器（`dns_server` 配置项、`--dns-server` 命令行参数及 NixOS 模块 `services.osmium.agent.settings.dns_server`），支持 `IP` 或 `IP:port` 格式（如策略路由场景下的本地直连 DNS `127.0.0.1:5353`）。
+
+- [`18ce9bc`](https://github.com/Indexyz/Osmium/commit/18ce9bc594ae5435b7483e50bd4d10cb0abef1c2) Thanks [@5aaee9](https://github.com/5aaee9)! - 降低 Agent 与 Server 隧道数据路径的内存占用：WebSocket 帧改为流式读入可复用的环形缓冲，转发缓冲使用 `sync.Pool` 复用，不再逐帧分配；Agent 在承载会话时使用更保守的 GC 设置（可用 `GOGC` 环境变量覆盖），并在会话结束、smux 休眠后把内存归还操作系统。
+
+- [`835abbc`](https://github.com/Indexyz/Osmium/commit/835abbcf61bd8b9dbe911322391ddfbf62be0f7c) Thanks [@5aaee9](https://github.com/5aaee9)! - 优化 CLI 浏览器授权与回环页面视觉体验，并在 Web 端隐藏纯直连主机：
+
+  - 重构 `GET /auth/cli` 为与 Web 终端一致的深色零信任安全核验卡片（展示授权身份、内部 User ID、OIDC Issuer、`127.0.0.1` 回环回调端口、PKCE S256 绑定状态与 Bearer 有效期），同时统一 `400`/`401` 异常页与 `osmium login` 本机 `/callback` 页面的深色样式；
+  - 在服务端分页查询（Web 会话默认 / `GET /api/v1/hosts?mode=tunnel`）与前端主机目录中剔除纯 `direct` 主机，并将 Agent 离线的双模（`both`）主机在 Web 视角归一为 `offline` 状态且不向浏览器暴露 `ssh_address`（CLI 的 Bearer 视图保持不变）。
+
+- [`3df4e96`](https://github.com/Indexyz/Osmium/commit/3df4e962fea48ece961dc07ed397c3d74d2933b5) Thanks [@5aaee9](https://github.com/5aaee9)! - 修复仓库审查发现的四个问题：
+
+  - 策略 `SIGHUP` 重载（**行为变更**）：配置 `state_db` 后，`SIGHUP` 默认只从 `policy_file` 同步 `admins` 与 `disabled_users`，主机、授权、证书角色与 Host CA 以数据库为准；此前的全量同步会恢复已通过管理员 API 删除的授权并清除 API 新建的对象。未配置 `state_db` 时仍全量重载。持久化失败时重载整体放弃并保持当前版本，不再只在内存生效；
+  - 新增 `policy_file_reload: "declarative"`：`policy_file` 作为 `state_db` 之上的声明式层，在每次启动与 `SIGHUP` 时应用，文件声明的对象与数据库中经 API / Auth Key 创建的对象同时生效，从文件移除的声明会被删除。NixOS 模块在声明了 `services.osmium.server.policy` 时默认启用该模式；
+  - 审计 S3 上传：上传积压分段期间新打开的分段不再被当作已封口而上传并删除，避免之后的事件写入已删除文件而丢失；
+  - `osmium ssh-config`：生成的 `Match host <alias> exec` 改为 `Match originalhost`，别名与 `HostName` 不同时 `cert ensure`、证书文件与严格主机密钥校验配置才会生效；
+  - 登录后跳转：`next` 参数拒绝所有控制字符（此前制表符可绕过校验形成跨站跳转）。
+
+- [`efabbdd`](https://github.com/Indexyz/Osmium/commit/efabbddf1576709d392c542ece74754bd8eaef49) Thanks [@5aaee9](https://github.com/5aaee9)! - 升级前端 `ghostty-web` 至 `0.4.0-next.25.g835eb27` 并改为构建期现打 `web/dist`：
+
+  - 修复连接 `fish 4.1+` 等发起终端设备属性查询（DA1 / DA2）的 Shell 时，因 `ghostty-web@0.4.0` 未回包导致的启动阻塞等待 10 秒超时与终端兼容性告警问题；
+  - 包含单次 `write()` 多条终端响应连续读取修复及滚动行 grapheme 的 WASM 内存越界修复，同步更新 Nix `npmDepsHash`；
+  - 将 `web/dist` 从 Git 仓库移除并加入 `.gitignore`，统一由 Make、CI、GoReleaser、Dockerfile 与 Nix 在构建期现场打包生成。
+
 ## 0.2.0
 
 ### Minor Changes
