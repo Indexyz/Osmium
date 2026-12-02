@@ -349,7 +349,7 @@ func TestIssueCertEnsureReuseAndGenerateSSHConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Host edge-db-1", "HostName 10.0.2.15", "Port 2222", "User ops", "Match host edge-db-1 exec", "cert ensure --quiet", "StrictHostKeyChecking yes"} {
+	for _, want := range []string{"Host edge-db-1", "HostName 10.0.2.15", "Port 2222", "User ops", "Match originalhost edge-db-1 exec", "cert ensure --quiet", "StrictHostKeyChecking yes"} {
 		if !strings.Contains(cfg1, want) {
 			t.Fatalf("ssh-config missing %q:\n%s", want, cfg1)
 		}

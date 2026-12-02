@@ -559,6 +559,31 @@ func (s *SQLiteStore) SaveDisabledUsers(disabled []authz.SubjectSelector) error 
 	return err
 }
 
+// SaveAdminsAndDisabledUsers persists both selector lists in one transaction.
+func (s *SQLiteStore) SaveAdminsAndDisabledUsers(admins, disabled []authz.SubjectSelector) error {
+	a, err := json.Marshal(admins)
+	if err != nil {
+		return err
+	}
+	d, err := json.Marshal(disabled)
+	if err != nil {
+		return err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	tx, err := s.wdb.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, kv := range [][2]string{{"admins", string(a)}, {"disabled_users", string(d)}} {
+		if _, err := tx.Exec(`INSERT INTO policy_meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // --- authn.SessionStore ---
 
 func (s *SQLiteStore) LoadWebSessions(now time.Time) (map[string]*authn.WebSession, error) {

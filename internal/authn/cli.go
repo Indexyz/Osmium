@@ -52,7 +52,18 @@ type CLITokenInfo struct {
 
 // SafeNext returns p if it is a same-origin absolute path, else "/".
 func SafeNext(p string) string {
-	if p == "" || len(p) > 2048 || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") {
+	if p == "" || len(p) > 2048 || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.Contains(p, "\\") {
+		return "/"
+	}
+	// Browsers strip TAB/CR/LF before resolving a URL, so "/\t/evil.example"
+	// would become the scheme-relative "//evil.example". Reject every control
+	// character rather than a list of known-bad ones.
+	for i := 0; i < len(p); i++ {
+		if p[i] < 0x20 || p[i] == 0x7f {
+			return "/"
+		}
+	}
+	if u, err := url.Parse(p); err != nil || u.Scheme != "" || u.Host != "" {
 		return "/"
 	}
 	return p

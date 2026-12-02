@@ -415,6 +415,12 @@ func (l *Logger) openSegOwned(now time.Time) error {
 	)
 	for range 1000 {
 		name = segName(start, l.cfg.ServerID)
+		// Publish the name before the file exists: the uploader treats every
+		// local segment other than the published one as sealed, and would
+		// otherwise upload and unlink a segment that is about to be written.
+		l.stateMu.Lock()
+		l.openSegName = name
+		l.stateMu.Unlock()
 		path := filepath.Join(l.cfg.Dir, filepath.FromSlash(name))
 		if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return fmt.Errorf("audit: %w", err)
@@ -426,13 +432,13 @@ func (l *Logger) openSegOwned(now time.Time) error {
 		start = start.Add(time.Nanosecond)
 	}
 	if err != nil {
+		l.stateMu.Lock()
+		l.openSegName = ""
+		l.stateMu.Unlock()
 		return fmt.Errorf("audit: %w", err)
 	}
 	l.seg = &segment{name: name, start: start, file: f}
 	l.lastStart = start
-	l.stateMu.Lock()
-	l.openSegName = name
-	l.stateMu.Unlock()
 	return nil
 }
 
@@ -539,10 +545,13 @@ func (l *Logger) uploader() {
 func (l *Logger) upload(ctx context.Context) error {
 	l.uploadMu.Lock()
 	defer l.uploadMu.Unlock()
-	open := l.openNameFast()
 	for _, day := range l.localDays() {
 		for _, name := range l.localSegs(day) {
-			if name == open {
+			// Ask which segment is open only after listing, and again for every
+			// segment: uploading earlier ones can take long enough for the
+			// writer to rotate, and a stale answer would treat the segment
+			// being written as sealed.
+			if name == l.openNameFast() {
 				continue
 			}
 			if err := l.uploadOne(ctx, name); err != nil {

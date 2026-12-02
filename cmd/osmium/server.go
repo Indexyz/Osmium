@@ -296,8 +296,10 @@ func runServer(cfgPath string, log *slog.Logger) error {
 
 	srv := &server.Server{Store: store, AuthKeys: authKeys, Hub: hub, Sessions: mgr, Direct: directIssuer, Auth: auth, Audit: aud, Log: log, AllowedOrigins: []string{pub.Scheme + "://" + pub.Host}}
 
-	// SIGHUP reloads policy_file (when configured) and syncs to state_db while
-	// preserving dynamically Auth-Key-enrolled nodes.
+	// SIGHUP reloads policy_file (when configured). With state_db the database
+	// owns hosts, grants, cert roles and Host CAs (managed through the admin
+	// API), so only admins and disabled_users are taken from the file; without
+	// it the file is the whole policy and is reloaded in full.
 	if cfg.PolicyFile != "" {
 		hup := make(chan os.Signal, 1)
 		signal.Notify(hup, syscall.SIGHUP)
@@ -308,10 +310,32 @@ func runServer(cfgPath string, log *slog.Logger) error {
 					log.Error("policy reload failed; keeping current revision", "err", err)
 					continue
 				}
+				before := store.Current()
+				if db != nil {
+					merged, err := store.ReloadAdminsAndDisabled(s)
+					if err != nil {
+						log.Error("policy reload failed; keeping current revision", "err", err)
+						continue
+					}
+					if d := authz.DiffReload(before, s); len(d.HostsAdded)+len(d.GrantsAdded)+len(d.CertRolesAdded) > 0 {
+						log.Warn("policy_file lists objects that are not in state_db; they were NOT applied (with state_db, manage hosts, grants and cert roles through the admin API)",
+							"hosts", d.HostsAdded, "grants", d.GrantsAdded, "cert_roles", d.CertRolesAdded)
+					}
+					log.Info("policy admins and disabled_users reloaded from policy_file", "revision", merged.Revision)
+					continue
+				}
 				merged, err := store.ReloadPreservingEnrolled(s)
 				if err != nil {
 					log.Error("policy reload merge failed; keeping current revision", "err", err)
 					continue
+				}
+				// Without state_db a reload is a full sync from policy_file: anything
+				// created or removed through the admin API since is reverted. Say so.
+				if d := authz.DiffReload(before, merged); !d.Empty() {
+					log.Warn("policy reload changed objects relative to the running policy (admin API changes not in policy_file are reverted)",
+						"hosts_added", d.HostsAdded, "hosts_removed", d.HostsRemoved,
+						"grants_added", d.GrantsAdded, "grants_removed", d.GrantsRemoved,
+						"cert_roles_added", d.CertRolesAdded, "cert_roles_removed", d.CertRolesRemoved)
 				}
 				log.Info("policy reloaded", "revision", merged.Revision, "hosts", merged.HostCount())
 			}

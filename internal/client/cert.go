@@ -388,7 +388,10 @@ func (a *API) GenerateSSHConfig(ctx context.Context, o SSHConfigOptions) (string
 		}
 		certDir := filepath.Join(cfgDir, "certs", "hosts", h.ID)
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf("Match host %s exec \"%s cert ensure --quiet --out %s --login %%r %s\"\n",
+		// originalhost, not host: `Match host` compares against the name after
+		// the HostName substitution made by the Host block above, so it would
+		// never match an alias whose address differs from it.
+		b.WriteString(fmt.Sprintf("Match originalhost %s exec \"%s cert ensure --quiet --out %s --login %%r %s\"\n",
 			alias,
 			escapeExecArg(o.OsmiumBinary),
 			escapeExecArg(certDir),

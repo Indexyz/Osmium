@@ -473,3 +473,54 @@ func TestSQLiteAuthKeysAndEnrolledHostsPersistence(t *testing.T) {
 		t.Fatal("deleted auth key still in manager")
 	}
 }
+
+// A SIGHUP in state_db mode persists only admins and disabled_users; both must
+// survive a restart and leave the rest of the policy untouched.
+func TestReloadAdminsAndDisabledPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "osmium.db")
+	db, err := storage.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(doc authz.Document) *authz.Snapshot {
+		t.Helper()
+		snap, err := authz.Build(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+	grant := authz.Grant{ID: "g-api", Subjects: []authz.SubjectSelector{{UserID: "u-bob"}}, Hosts: authz.HostSelector{IDs: []string{"h1"}}, Logins: []string{"ops"}}
+	initial := build(authz.Document{Scope: "t1", Admins: []authz.SubjectSelector{{Group: "admins"}}})
+	if err := db.SaveDocument(initial.Document()); err != nil {
+		t.Fatal(err)
+	}
+	store := authz.NewStore(initial)
+	store.SetPersister(db)
+	if _, err := store.UpsertGrant(grant); err != nil {
+		t.Fatal(err)
+	}
+	file := build(authz.Document{Scope: "t1", Admins: []authz.SubjectSelector{{Group: "new-admins"}}, DisabledUsers: []authz.SubjectSelector{{UserID: "u-bob"}}})
+	if _, err := store.ReloadAdminsAndDisabled(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db2, err := storage.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+	doc, ok, err := db2.LoadDocument()
+	if err != nil || !ok {
+		t.Fatalf("load: ok=%v err=%v", ok, err)
+	}
+	if len(doc.Admins) != 1 || doc.Admins[0].Group != "new-admins" || len(doc.DisabledUsers) != 1 || doc.DisabledUsers[0].UserID != "u-bob" {
+		t.Fatalf("admins=%+v disabled=%+v", doc.Admins, doc.DisabledUsers)
+	}
+	if len(doc.Grants) != 1 || doc.Grants[0].ID != "g-api" {
+		t.Fatalf("API-managed grant lost: %+v", doc.Grants)
+	}
+}

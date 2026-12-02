@@ -1033,6 +1033,7 @@ type Persister interface {
 	DeleteCertRole(roleID string) error
 	SaveHostCAs(keys []string) error
 	SaveDisabledUsers(disabled []SubjectSelector) error
+	SaveAdminsAndDisabledUsers(admins, disabled []SubjectSelector) error
 }
 
 // Store holds the current snapshot, persists incremental mutations if a
@@ -1398,19 +1399,108 @@ func (st *Store) ReloadPreservingEnrolled(fileSnap *Snapshot) (*Snapshot, error)
 		st.mu.Unlock()
 		return nil, err
 	}
+	// Persist before activating, under the lock like the incremental mutators:
+	// a failed write must not leave a revision that only exists in memory (and
+	// silently reverts on restart), and a concurrent enrollment must not be
+	// overwritten by a stale full-document save.
+	if st.persister != nil {
+		if err := st.persister.SaveDocument(snap.Document()); err != nil {
+			st.mu.Unlock()
+			return nil, fmt.Errorf("authz: persist reloaded policy: %w", err)
+		}
+	}
 	st.rev++
 	snap.Revision = st.rev
 	st.cur = snap
-	p := st.persister
 	ls := slices.Clone(st.listeners)
 	st.mu.Unlock()
-	if p != nil {
-		_ = p.SaveDocument(snap.Document())
-	}
 	for _, l := range ls {
 		l(snap)
 	}
 	return snap, nil
+}
+
+// ReloadAdminsAndDisabled takes only `admins` and `disabled_users` from
+// fileSnap and keeps everything else (hosts, grants, cert roles, Host CAs,
+// scope) from the running policy. It is the reload used when a Persister owns
+// the policy: those objects are managed through the admin API, and a full file
+// sync would revert API changes — including restoring revoked grants. The two
+// selector lists have no API, so the file stays their source.
+func (st *Store) ReloadAdminsAndDisabled(fileSnap *Snapshot) (*Snapshot, error) {
+	st.mu.Lock()
+	doc := st.cur.Document()
+	doc.Admins = slices.Clone(fileSnap.admins)
+	doc.DisabledUsers = slices.Clone(fileSnap.disabled)
+	snap, err := Build(doc)
+	if err != nil {
+		st.mu.Unlock()
+		return nil, err
+	}
+	if st.persister != nil {
+		if err := st.persister.SaveAdminsAndDisabledUsers(snap.admins, snap.disabled); err != nil {
+			st.mu.Unlock()
+			return nil, fmt.Errorf("authz: persist admins and disabled_users: %w", err)
+		}
+	}
+	st.rev++
+	snap.Revision = st.rev
+	st.cur = snap
+	ls := slices.Clone(st.listeners)
+	st.mu.Unlock()
+	for _, l := range ls {
+		l(snap)
+	}
+	return snap, nil
+}
+
+// ReloadDiff lists what a full policy reload added and removed, by ID, so an
+// operator can see when a file reload reverts changes made through the admin API.
+type ReloadDiff struct {
+	HostsAdded, HostsRemoved         []string
+	GrantsAdded, GrantsRemoved       []string
+	CertRolesAdded, CertRolesRemoved []string
+}
+
+// Empty reports whether no object was added or removed.
+func (d ReloadDiff) Empty() bool {
+	return len(d.HostsAdded)+len(d.HostsRemoved)+len(d.GrantsAdded)+len(d.GrantsRemoved)+len(d.CertRolesAdded)+len(d.CertRolesRemoved) == 0
+}
+
+// DiffReload compares two snapshots by object ID.
+func DiffReload(before, after *Snapshot) ReloadDiff {
+	ids := func(s *Snapshot) (hosts, grants, roles []string) {
+		doc := s.Document()
+		for _, h := range doc.Hosts {
+			hosts = append(hosts, h.ID)
+		}
+		for _, g := range doc.Grants {
+			grants = append(grants, g.ID)
+		}
+		for _, r := range doc.CertRoles {
+			roles = append(roles, r.ID)
+		}
+		return
+	}
+	diff := func(a, b []string) (added, removed []string) {
+		for _, id := range b {
+			if !slices.Contains(a, id) {
+				added = append(added, id)
+			}
+		}
+		for _, id := range a {
+			if !slices.Contains(b, id) {
+				removed = append(removed, id)
+			}
+		}
+		return
+	}
+	bh, bg, br := ids(before)
+	ah, ag, ar := ids(after)
+	var d ReloadDiff
+	d.HostsAdded, d.HostsRemoved = diff(bh, ah)
+	d.GrantsAdded, d.GrantsRemoved = diff(bg, ag)
+	d.CertRolesAdded, d.CertRolesRemoved = diff(br, ar)
+	return d
 }
 
 // UpsertGrant atomically validates, persists and activates a single grant.

@@ -29,15 +29,19 @@ func (c *clock) add(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unloc
 
 // memStore is an in-memory Store with failure injection.
 type memStore struct {
-	mu   sync.Mutex
-	objs map[string][]byte
-	fail error
-	gets int
+	mu    sync.Mutex
+	objs  map[string][]byte
+	fail  error
+	gets  int
+	onPut func(name string) // called before each Put, outside mu
 }
 
 func newMem() *memStore { return &memStore{objs: map[string][]byte{}} }
 
 func (m *memStore) Put(_ context.Context, name string, data []byte) error {
+	if m.onPut != nil {
+		m.onPut(name)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -556,5 +560,58 @@ func TestStoreRetention(t *testing.T) {
 	keys := st.keys()
 	if len(keys) != 2 || !strings.HasPrefix(keys[0], "2026-11-18/") || keys[1] != "unrelated/keep.txt" {
 		t.Fatalf("keys %v", keys)
+	}
+}
+
+// While a backlog from an earlier day uploads, the writer opens a new segment.
+// The uploader must not treat it as sealed: uploading and unlinking it would
+// send every later event to a deleted file.
+func TestUploadSkipsSegmentOpenedDuringBacklog(t *testing.T) {
+	dir := t.TempDir()
+	c := &clock{t: t0.Add(-time.Hour)}
+	l := open(t, Config{Dir: dir, Now: c.now})
+	l.Record(Event{Action: "before", Result: "ok"})
+	l.Flush()
+	c.add(2 * time.Hour) // next UTC day: its directory must already exist when the upload starts
+	l.Record(Event{Action: "today", Result: "ok"})
+	_ = l.Close()
+
+	st := newMem()
+	ready := make(chan struct{})
+	var l2 *Logger
+	var once sync.Once
+	st.onPut = func(string) {
+		once.Do(func() {
+			<-ready
+			l2.Record(Event{Action: "during", Result: "ok"})
+			l2.Flush()
+		})
+	}
+	l2 = open(t, Config{Dir: dir, Store: st, Now: c.now})
+	close(ready)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for len(st.keys()) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("backlog segments not uploaded")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	l2.Record(Event{Action: "after", Result: "ok"})
+	l2.Flush()
+	if open := l2.openNameFast(); open == "" {
+		t.Fatal("no open segment")
+	} else if _, err := os.Stat(filepath.Join(dir, open)); err != nil {
+		t.Fatalf("open segment was removed while still being written: %v", err)
+	}
+	if err := l2.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, e := range all(t, l2, Query{To: t0.Add(48 * time.Hour)}) {
+		actions = append(actions, e.Action)
+	}
+	if strings.Join(actions, ",") != "before,today,during,after" {
+		t.Fatalf("events after upload = %v", actions)
 	}
 }

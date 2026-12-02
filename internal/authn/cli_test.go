@@ -191,3 +191,20 @@ func TestTokenInventoryAndRevocation(t *testing.T) {
 		t.Fatal("bob web session survived RevokeMatching")
 	}
 }
+
+func TestSafeNextRejectsCrossOriginForms(t *testing.T) {
+	for _, ok := range []string{"/", "/hosts", "/auth/cli?port=1234&state=abc", "/a/b#frag"} {
+		if got := SafeNext(ok); got != ok {
+			t.Errorf("SafeNext(%q) = %q, want unchanged", ok, got)
+		}
+	}
+	for _, bad := range []string{
+		"", "hosts", "//evil.example/x", "https://evil.example/x", "/\\evil.example",
+		"/\t/evil.example/x", "/\n/evil.example", "/\r/evil.example", "/\x00/evil.example", "/\x7f/evil.example",
+		"/\t\t//evil.example",
+	} {
+		if got := SafeNext(bad); got != "/" {
+			t.Errorf("SafeNext(%q) = %q, want /", bad, got)
+		}
+	}
+}

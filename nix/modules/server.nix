@@ -146,6 +146,10 @@ in
       description = ''
         Declarative Osmium policy document written to `/etc/osmium/policy.json`.
         Updates trigger `SIGHUP` reload (`ExecReload`) without dropping active SSH sessions.
+        With `settings.state_db` set (the default) the reload only syncs `admins` and
+        `disabled_users`; hosts, grants, cert roles and Host CAs are imported once into an
+        empty database and managed through the admin API afterwards. Set
+        `settings.state_db = null` to have the whole document reloaded from this option.
       '';
     };
 
@@ -229,7 +233,7 @@ in
             type = lib.types.nullOr osmiumLib.pathStrType;
             default = if cfg.policy != null then "/etc/osmium/policy.json" else null;
             defaultText = lib.literalExpression ''if config.services.osmium.server.policy != null then "/etc/osmium/policy.json" else null'';
-            description = "Path to policy.json (used to bootstrap state_db or reloaded via SIGHUP).";
+            description = "Path to policy.json (bootstraps an empty state_db; on SIGHUP only `admins` and `disabled_users` are synced when state_db is set, the whole file otherwise).";
           };
 
           state_db = lib.mkOption {
