@@ -61,6 +61,7 @@ type Envelope struct {
 type Hello struct {
 	AgentVersion   string            `json:"agent_version"`
 	ReportedLabels map[string]string `json:"reported_labels"`
+	NodeLabels     map[string]string `json:"node_labels,omitempty"`
 }
 
 // Welcome binds the Agent connection to its server-assigned identity and epoch.
@@ -79,6 +80,7 @@ type RegisterRequest struct {
 	HostID         string            `json:"host_id,omitempty"`
 	DisplayName    string            `json:"display_name,omitempty"`
 	SSHHostKeys    []string          `json:"ssh_host_keys,omitempty"`
+	NodeLabels     map[string]string `json:"node_labels,omitempty"`
 	ReportedLabels map[string]string `json:"reported_labels,omitempty"`
 }
 
@@ -231,12 +233,17 @@ func validatePayload(typ string, p any) error {
 	bad := func(what string) error { return fmt.Errorf("invalid %s: %s", typ, what) }
 	switch v := deref(p).(type) {
 	case Hello:
-		if typ != TypeHello || len(v.AgentVersion) > 64 || v.ReportedLabels == nil || len(v.ReportedLabels) > 64 {
+		if typ != TypeHello || len(v.AgentVersion) > 64 || v.ReportedLabels == nil || len(v.ReportedLabels) > 64 || len(v.NodeLabels) > 64 {
 			return bad("fields")
 		}
 		for _, val := range v.ReportedLabels {
 			if len(val) > 256 {
 				return bad("label value too long")
+			}
+		}
+		for k, val := range v.NodeLabels {
+			if !tunnel.ValidLabelKey(k) || !tunnel.ValidLabelValue(val) {
+				return bad("invalid node_labels")
 			}
 		}
 	case Welcome:

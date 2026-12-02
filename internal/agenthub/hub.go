@@ -474,6 +474,7 @@ func (h *Hub) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		HostID:      req.HostID,
 		DisplayName: req.DisplayName,
 		SSHHostKeys: req.SSHHostKeys,
+		NodeLabels:  req.NodeLabels,
 	})
 	if err != nil {
 		status := http.StatusBadRequest
@@ -708,6 +709,13 @@ func (h *Hub) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 		SmuxVersion:    2,
 		PingIntervalMs: int(h.cfg.PingInterval / time.Millisecond),
 		PingTimeoutMs:  int(h.cfg.HeartbeatTimeout / time.Millisecond),
+	}
+	if snap, changed, syncErr := h.store.SyncAgentLabels(p.hostID, p.agentID, hello.NodeLabels); syncErr != nil {
+		h.audit.Record(audit.Event{Actor: "agent:" + p.agentID, Action: "agent.labels_sync", Result: "denied", Target: p.hostID, Reason: syncErr.Error()})
+		_ = ws.Close(websocket.StatusPolicyViolation, "invalid node labels")
+		return
+	} else if changed {
+		h.audit.Record(audit.Event{Actor: "agent:" + p.agentID, Action: "agent.labels_sync", Result: "ok", Target: p.hostID, Revision: snap.Revision})
 	}
 	if err := p.send(ctx, protocol.TypeWelcome, welcome); err != nil {
 		return

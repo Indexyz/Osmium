@@ -190,6 +190,8 @@ type Agent struct {
 	ServerName      string            `json:"server_name"`
 	ClientCert      string            `json:"client_cert"`
 	ClientKey       string            `json:"client_key"`
+	Token           string            `json:"token,omitempty"`
+	TokenFile       string            `json:"token_file,omitempty"`
 	AuthKey         string            `json:"auth_key,omitempty"`
 	AuthKeyFile     string            `json:"auth_key_file,omitempty"`
 	StateFile       string            `json:"state_file,omitempty"`
@@ -197,6 +199,8 @@ type Agent struct {
 	DisplayName     string            `json:"display_name,omitempty"`
 	SSHHostKeyFiles []string          `json:"ssh_host_key_files,omitempty"`
 	SSHTarget       string            `json:"ssh_target"`
+	NodeLabels      map[string]string `json:"node_labels,omitempty"`
+	NodeLabelsFile  string            `json:"node_labels_file,omitempty"`
 	Labels          map[string]string `json:"reported_labels"`
 	MaxStreams      int               `json:"max_concurrent_streams"`
 	Heartbeat       Duration          `json:"heartbeat_interval"`
@@ -272,36 +276,68 @@ func LoadServer(path string) (*Server, error) {
 	return &c, nil
 }
 
-// LoadAgent reads and validates an agent config.
-func LoadAgent(path string) (*Agent, error) {
+// LoadAgentRaw decodes an agent config JSON file without running required-field
+// validation yet, allowing CLI flags to override fields before Validate.
+func LoadAgentRaw(path string) (*Agent, error) {
 	var c Agent
 	if err := decode(path, &c); err != nil {
 		return nil, err
 	}
+	return &c, nil
+}
+
+// Validate checks required Agent settings and fills defaults.
+func (c *Agent) Validate() error {
 	if c.ServerURL == "" {
-		return nil, errors.New("config: server_url is required")
+		return errors.New("config: server_url is required")
 	}
 	hasMTLS := c.ClientCert != "" || c.ClientKey != ""
 	if hasMTLS && (c.ClientCert == "" || c.ClientKey == "") {
-		return nil, errors.New("config: client_cert and client_key must be set together")
+		return errors.New("config: client_cert and client_key must be set together")
 	}
-	if c.AuthKey != "" && c.AuthKeyFile != "" {
-		return nil, errors.New("config: set at most one of auth_key or auth_key_file")
+	tokenSources := 0
+	for _, s := range []string{c.Token, c.TokenFile, c.AuthKey, c.AuthKeyFile} {
+		if s != "" {
+			tokenSources++
+		}
 	}
-	hasAuthKey := c.AuthKey != "" || c.AuthKeyFile != "" || c.StateFile != ""
-	if !hasMTLS && !hasAuthKey {
-		return nil, errors.New("config: either client_cert+client_key or auth_key/auth_key_file is required")
+	if tokenSources > 1 {
+		return errors.New("config: set at most one of token, token_file, auth_key, or auth_key_file")
+	}
+	hasTokenOrState := tokenSources > 0 || c.StateFile != ""
+	if !hasMTLS && !hasTokenOrState {
+		return errors.New("config: either client_cert+client_key or token_file/auth_key_file is required")
+	}
+	if len(c.NodeLabels) > 64 {
+		return errors.New("config: too many node_labels (max 64)")
+	}
+	for k, v := range c.NodeLabels {
+		if !tunnel.ValidLabelKey(k) || !tunnel.ValidLabelValue(v) {
+			return fmt.Errorf("config: invalid node_labels entry %q", k)
+		}
 	}
 	if c.SSHTarget == "" {
 		c.SSHTarget = "127.0.0.1:22"
 	}
 	if err := tunnel.ValidateTarget(c.SSHTarget); err != nil {
-		return nil, fmt.Errorf("config: ssh_target: %w", err)
+		return fmt.Errorf("config: ssh_target: %w", err)
 	}
 	if c.Labels == nil {
 		c.Labels = map[string]string{}
 	}
-	return &c, nil
+	return nil
+}
+
+// LoadAgent reads and validates an agent config.
+func LoadAgent(path string) (*Agent, error) {
+	c, err := LoadAgentRaw(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // Values of Server.PolicyFileReload.

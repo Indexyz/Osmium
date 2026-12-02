@@ -2,8 +2,9 @@
   "server_url": "wss://ssh.example.com:8443",
   "server_ca": "/etc/osmium-agent/agent-ca.crt",
   "server_name": "ssh.example.com",
-  "auth_key_file": "/etc/osmium-agent/auth.key",
+  "token_file": "/etc/osmium-agent/token",
   "state_file": "/var/lib/osmium-agent/state.json",
+  "node_labels_file": "/etc/osmium-agent/labels",
   "ssh_host_key_files": [
     "/etc/ssh/ssh_host_ed25519_key.pub"
   ],

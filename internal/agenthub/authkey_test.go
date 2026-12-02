@@ -319,3 +319,143 @@ func TestEphemeralNodeAutoDeleteAndAutoReRegister(t *testing.T) {
 	cancel2()
 	<-done2
 }
+
+func TestTokenFileAutoDetectAndNodeLabelsFileDynamicReload(t *testing.T) {
+	hub, srv, pki, store, authKeys := startHybridHubServer(t, agenthub.Config{
+		PingInterval:     400 * time.Millisecond,
+		HeartbeatTimeout: 2 * time.Second,
+	})
+	target := startEchoTCP(t)
+
+	// Grant ops access only when env=prod AND role=active-worker.
+	if _, err := store.UpsertGrant(authz.Grant{
+		ID:       "g-dynamic-worker",
+		Subjects: []authz.SubjectSelector{{UserID: "u-worker-ops"}},
+		Hosts:    authz.HostSelector{Labels: map[string]string{"env": "prod", "role": "active-worker"}},
+		Logins:   []string{"ops"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	subj := authz.Subject{UserID: "u-worker-ops"}
+
+	_, akRaw, err := authKeys.Create(time.Now(), authz.CreateAuthKeyParams{
+		Name:              "token-file-test",
+		CreatedBy:         "u-admin",
+		Reusable:          false,
+		Ephemeral:         false,
+		PolicyLabels:      map[string]string{"env": "prod"},
+		AllowedLoginUsers: []string{"ops"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "token")
+	labelsFile := filepath.Join(dir, "labels")
+	stateFile := filepath.Join(dir, "state.json")
+
+	// 1. Boot 1: token_file holds osm_ak_..., labels_file uses key=value format (and attempts to forge env=dev).
+	if err := os.WriteFile(tokenFile, []byte(akRaw+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(labelsFile, []byte("# initial labels\nrole=active-worker\naz=\"ap-east-1a\"\nenv=dev\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ready := make(chan uint64, 4)
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	done1 := make(chan struct{})
+	go func() {
+		defer close(done1)
+		_ = agent.Run(ctx1, agent.Options{
+			ServerURL:       "wss://" + srv.Listener.Addr().String(),
+			TLS:             &tls.Config{RootCAs: pki.Pool()},
+			TokenFile:       tokenFile,
+			StateFile:       stateFile,
+			NodeLabelsFile:  labelsFile,
+			HostID:          "dyn-worker-1",
+			SSHHostKeys:     []string{testKey},
+			SSHTarget:       target,
+			ReconnectJitter: -1,
+			Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
+			OnReady:         func(ep uint64) { ready <- ep },
+		})
+	}()
+	select {
+	case <-ready:
+	case <-time.After(3 * time.Second):
+		t.Fatal("agent failed initial connect with token_file(osm_ak_)+node_labels_file")
+	}
+
+	h1, ok := store.Current().Host("dyn-worker-1")
+	if !ok || hub.Status(h1) != "ready" {
+		t.Fatalf("unexpected host state: %+v", h1)
+	}
+	if h1.PolicyLabels["env"] != "prod" || h1.PolicyLabels["role"] != "active-worker" || h1.PolicyLabels["az"] != "ap-east-1a" {
+		t.Fatalf("unexpected initial PolicyLabels: %+v", h1.PolicyLabels)
+	}
+	if d := store.Current().Check(subj, "dyn-worker-1", "ops"); !d.Allowed {
+		t.Fatalf("expected grant match on initial labels: %+v", d)
+	}
+	cancel1()
+	<-done1
+
+	// 2. Boot 2: switch token_file directly to pre-enrolled osm_nt_... (without state_file!)
+	// and switch labels_file to JSON format (changing role -> draining, removing az, adding rack).
+	stateRaw, err := os.ReadFile(stateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Extract the enrolled osm_nt_ token from state_file and write it as plaintext into token_file.
+	var stObj struct {
+		NodeToken string `json:"node_token"`
+	}
+	if idx := bytes.Index(stateRaw, []byte(protocol.NodeTokenPrefix)); idx >= 0 {
+		end := idx + bytes.IndexByte(stateRaw[idx:], '"')
+		stObj.NodeToken = string(stateRaw[idx:end])
+	}
+	if stObj.NodeToken == "" {
+		t.Fatalf("failed to extract node_token from state_file")
+	}
+	if err := os.WriteFile(tokenFile, []byte(stObj.NodeToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(labelsFile, []byte(`{"role":"draining","rack":"r-12","env":"forged"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	done2 := make(chan struct{})
+	go func() {
+		defer close(done2)
+		_ = agent.Run(ctx2, agent.Options{
+			ServerURL:       "wss://" + srv.Listener.Addr().String(),
+			TLS:             &tls.Config{RootCAs: pki.Pool()},
+			TokenFile:       tokenFile, // osm_nt_... directly, no StateFile!
+			NodeLabelsFile:  labelsFile,
+			SSHTarget:       target,
+			ReconnectJitter: -1,
+			Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
+			OnReady:         func(ep uint64) { ready <- ep },
+		})
+	}()
+	select {
+	case <-ready:
+	case <-time.After(3 * time.Second):
+		t.Fatal("agent failed reconnect with token_file(osm_nt_) + JSON node_labels_file")
+	}
+
+	h2, _ := store.Current().Host("dyn-worker-1")
+	if h2.PolicyLabels["env"] != "prod" || h2.PolicyLabels["role"] != "draining" || h2.PolicyLabels["rack"] != "r-12" {
+		t.Fatalf("unexpected updated PolicyLabels: %+v", h2.PolicyLabels)
+	}
+	if _, hasAZ := h2.PolicyLabels["az"]; hasAZ {
+		t.Fatalf("removed label az still present: %+v", h2.PolicyLabels)
+	}
+	if d := store.Current().Check(subj, "dyn-worker-1", "ops"); d.Allowed {
+		t.Fatal("expected grant revocation after role changed from active-worker to draining")
+	}
+	cancel2()
+	<-done2
+}

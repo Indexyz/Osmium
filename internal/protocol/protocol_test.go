@@ -47,11 +47,27 @@ func TestControlRoundTrip(t *testing.T) {
 	if err != nil || typ != TypeMuxClose || p.(*MuxClose).Reason != "idle" {
 		t.Fatalf("%s %v %v", typ, p, err)
 	}
+
+	h := Hello{
+		AgentVersion:   "0.2.0",
+		ReportedLabels: map[string]string{"os": "linux"},
+		NodeLabels:     map[string]string{"az": "ap-east-1a", "app.kubernetes.io/role": "worker"},
+	}
+	b, err = Encode(TypeHello, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typ, p, err = Decode(b)
+	if err != nil || typ != TypeHello || p.(*Hello).NodeLabels["az"] != "ap-east-1a" {
+		t.Fatalf("%s %v %v", typ, p, err)
+	}
 }
 
 func TestControlRejects(t *testing.T) {
 	for _, s := range []string{
 		`{"version":1,"type":"agent.hello","message_id":"m1","payload":{"agent_version":"x","reported_labels":{},"evil":1}}`,
+		`{"version":1,"type":"agent.hello","message_id":"m1","payload":{"agent_version":"x","reported_labels":{},"node_labels":{"bad key!":"v"}}}`,
+		`{"version":1,"type":"agent.hello","message_id":"m1","payload":{"agent_version":"x","reported_labels":{},"node_labels":{"az":"bad\nval"}}}`,
 		`{"version":2,"type":"agent.hello","message_id":"m1","payload":{"agent_version":"x","reported_labels":{}}}`,
 		`{"version":1,"type":"session.open","message_id":"m1","payload":{}}`,
 		`{"version":1,"type":"session.close","message_id":"m1","payload":{"connection_epoch":0,"session_id":"s","attempt_id":"a","reason":""}}`,

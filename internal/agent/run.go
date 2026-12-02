@@ -85,12 +85,90 @@ func (r *certReloader) reload(force bool) (*tls.Certificate, error) {
 	return r.cert, nil
 }
 
+// CLIOptions holds optional command-line flag overrides applied on top of (or
+// in place of) agent.json before validation.
+type CLIOptions struct {
+	ServerURL      string
+	ServerCA       string
+	ServerName     string
+	TokenFile      string
+	NodeLabelsFile string
+	StateFile      string
+	HostID         string
+	DisplayName    string
+	SSHTarget      string
+}
+
+// LoadEffectiveConfig loads path (allowing path to be absent when !cfgExplicit
+// and cli.ServerURL is provided), applies non-empty CLI overrides, and validates
+// the merged Agent configuration.
+func LoadEffectiveConfig(path string, cfgExplicit bool, cli CLIOptions) (*config.Agent, error) {
+	var (
+		cfg *config.Agent
+		err error
+	)
+	if cfgExplicit {
+		cfg, err = config.LoadAgentRaw(path)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		cfg, err = config.LoadAgentRaw(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && cli.ServerURL != "" {
+				cfg = &config.Agent{}
+			} else {
+				return nil, err
+			}
+		}
+	}
+	if cli.ServerURL != "" {
+		cfg.ServerURL = cli.ServerURL
+	}
+	if cli.ServerCA != "" {
+		cfg.ServerCA = cli.ServerCA
+	}
+	if cli.ServerName != "" {
+		cfg.ServerName = cli.ServerName
+	}
+	if cli.TokenFile != "" {
+		cfg.TokenFile = cli.TokenFile
+		cfg.Token = ""
+		cfg.AuthKey = ""
+		cfg.AuthKeyFile = ""
+	}
+	if cli.NodeLabelsFile != "" {
+		cfg.NodeLabelsFile = cli.NodeLabelsFile
+	}
+	if cli.StateFile != "" {
+		cfg.StateFile = cli.StateFile
+	}
+	if cli.HostID != "" {
+		cfg.HostID = cli.HostID
+	}
+	if cli.DisplayName != "" {
+		cfg.DisplayName = cli.DisplayName
+	}
+	if cli.SSHTarget != "" {
+		cfg.SSHTarget = cli.SSHTarget
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
 // RunConfig loads the Agent config file, builds the TLS/mTLS client config
-// (with hot certificate reload when client_cert+client_key are set, or Auth Key
-// self-registration otherwise) and runs until SIGINT/SIGTERM. Shared by
-// `osmium agent` and the standalone osmium-agent binary.
+// (with hot certificate reload when client_cert+client_key are set, or token /
+// Auth Key self-registration otherwise) and runs until SIGINT/SIGTERM.
 func RunConfig(path, version string, log *slog.Logger) error {
-	cfg, err := config.LoadAgent(path)
+	return RunWithCLI(path, true, CLIOptions{}, version, log)
+}
+
+// RunWithCLI loads the Agent config merged with CLI overrides and runs until
+// SIGINT/SIGTERM. Shared by `osmium agent` and standalone `osmium-agent`.
+func RunWithCLI(path string, cfgExplicit bool, cli CLIOptions, version string, log *slog.Logger) error {
+	cfg, err := LoadEffectiveConfig(path, cfgExplicit, cli)
 	if err != nil {
 		return err
 	}
@@ -121,6 +199,8 @@ func RunConfig(path, version string, log *slog.Logger) error {
 	err = Run(ctx, Options{
 		ServerURL:       cfg.ServerURL,
 		TLS:             tlsCfg,
+		Token:           cfg.Token,
+		TokenFile:       cfg.TokenFile,
 		AuthKey:         cfg.AuthKey,
 		AuthKeyFile:     cfg.AuthKeyFile,
 		StateFile:       cfg.StateFile,
@@ -128,6 +208,8 @@ func RunConfig(path, version string, log *slog.Logger) error {
 		DisplayName:     cfg.DisplayName,
 		SSHHostKeyFiles: cfg.SSHHostKeyFiles,
 		SSHTarget:       cfg.SSHTarget,
+		NodeLabels:      cfg.NodeLabels,
+		NodeLabelsFile:  cfg.NodeLabelsFile,
 		Labels:          cfg.Labels,
 		Version:         version,
 		MaxStreams:      cfg.MaxStreams,

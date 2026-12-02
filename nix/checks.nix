@@ -135,6 +135,7 @@
               server_ca = "/etc/osmium-agent/ca.crt";
               client_cert = "/run/secrets/agent.crt";
               client_key = "/run/secrets/agent.key";
+              node_labels_file = "/run/osmium-agent/labels";
             };
           };
 
@@ -276,6 +277,28 @@
               };
             };
           }) "Agent without client_key must fail assertions";
+          assert lib.assertMsg (hasFailedAssertions {
+            services.osmium.agent = {
+              enable = true;
+              settings = {
+                server_url = "wss://ssh.example.com:8443";
+                token_file = "/run/secrets/token";
+                auth_key_file = "/run/secrets/auth.key";
+              };
+            };
+          }) "Agent with both token_file and auth_key_file must fail assertions";
+          assert lib.assertMsg (
+            !hasFailedAssertions {
+              services.osmium.agent = {
+                enable = true;
+                settings = {
+                  server_url = "wss://ssh.example.com:8443";
+                  token_file = "/run/secrets/token";
+                  node_labels_file = "/run/osmium-agent/labels";
+                };
+              };
+            }
+          ) "Agent with token_file and node_labels_file must pass assertions";
           assert lib.assertMsg (hasFailedAssertions {
             users.users.ops.isNormalUser = true;
             services.osmium.openssh = {

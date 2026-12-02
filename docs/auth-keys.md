@@ -18,8 +18,9 @@
 - **注册凭据与隧道凭据严格分离**：
   - **Auth Key（`osm_ak_...`）**：仅用于 `POST /agent/v1/register` 注册阶段；明文只在创建时返回一次，Server 与 SQLite 仅保存其 `SHA-256` 摘要（列表仅展示如 `osm_ak_a1b2c3` 的非敏感前缀）。
   - **Node Token（`osm_nt_...`）**：每次注册成功后为该节点独立签发的隧道凭据（Server 仅保存 `Host.Agent.TokenHash`）。因此一次性 Auth Key 用完或有期 Auth Key 自然过期，**不会中断已注册的持久节点**；单独删除/禁用某台节点也不会影响同一可复用 Auth Key 注册的其他节点。
-- **策略权威始终在 Server**：
-  - 节点的 `policy_labels`（如 `env=prod`、`role=worker`）与 `allowed_login_users`（如 `["ops", "ubuntu"]`）**完全由 Server 上的 Auth Key 预设属性盖章决定**，Agent 上报的 `reported_labels` 仅作诊断展示，绝不进入授权策略。
+- **策略权威与节点策略标签合并优先级**：
+  - 服务端静态配置或 Auth Key 预设的 `policy_labels`（如 `env=prod`）与 `allowed_login_users`（如 `["ops", "ubuntu"]`）**始终具有最高优先级，Agent 绝不能覆盖或删除服务端锁定的标签键**。
+  - Agent 可通过 `node_labels` / `node_labels_file`（或命令行 `--labels-file`）从本地文件上报节点策略标签（如 `az=ap-east-1a`、`gpu=h100`），用于合并补充未锁定的 `policy_labels`；每次建连/重连自动重读文件，从文件中移除的节点标签会在重连时同步移除。诊断信息 `reported_labels` 仍保持仅展示不参与授权。
 - **防劫持与 Host Key Fail-Closed**：
   - Auth Key 注册绝不覆盖已有 `host.id`；若请求的主机名已存在，Server 在锁内自动追加随机后缀（如 `worker-01-9f2a1c`）。
   - 当 Server 未配置全局 `host_ca_public_keys` 时，Agent 注册必须携带本机 OpenSSH 主机公钥（默认自动读取 `/etc/ssh/ssh_host_{ed25519,ecdsa,rsa}_key.pub` 并进行公钥解析校验，拒绝证书冒充裸公钥），确保 Web 与原生 SSH 会话继续严格校验主机身份。
@@ -112,17 +113,18 @@
 - `ephemeral`：是否为断开即删的临时节点
 - `registered_at`：节点自助注册时间（RFC 3339）
 
-## Agent 配置示例
+## Agent 配置与文件读取
 
-参见 [examples/agent-authkey.example.json](../examples/agent-authkey.example.json)。推荐通过权限为 `0600` 的独立文件挂载 Auth Key：
+参见 [examples/agent-authkey.example.json](../examples/agent-authkey.example.json)。推荐通过权限为 `0600` 的独立运行时文件挂载凭据与动态节点标签：
 
 ```json
 {
   "server_url": "wss://ssh.example.com:8443",
   "server_ca": "/etc/osmium-agent/agent-ca.crt",
   "server_name": "ssh.example.com",
-  "auth_key_file": "/etc/osmium-agent/auth.key",
+  "token_file": "/etc/osmium-agent/token",
   "state_file": "/var/lib/osmium-agent/state.json",
+  "node_labels_file": "/etc/osmium-agent/labels",
   "ssh_host_key_files": [
     "/etc/ssh/ssh_host_ed25519_key.pub"
   ],
@@ -131,5 +133,15 @@
 }
 ```
 
-- **持久节点（`ephemeral: false`）**：首次启动使用 `auth_key_file` 注册后，会将分配的 `host_id`、`agent_id` 与 `node_token` 原子写入 `state_file`（权限 `0600`）。后续重启直接复用 `state_file` 建连，即使使用的是一次性 Auth Key 或后续移除了 `auth.key` 文件也能正常重连。
-- **临时节点（`ephemeral: true`）**：保持 `auth_key_file` 指向一枚**可复用** Auth Key；节点每次断线被 Server 自动清理后，重新连接或重启时会自动用 `auth_key_file` 重新注册。
+也可以直接通过 `osmium-agent`（或 `osmium agent`）命令行参数指定或覆盖文件配置：
+
+```sh
+osmium-agent -c /etc/osmium-agent/agent.json \
+  --token-file /run/secrets/osmium-token \
+  --labels-file /run/osmium-agent/labels
+```
+
+- **通用 `token_file`（兼容 `auth_key_file`）**：每次建连/重连自动读取并根据前缀识别 `osm_ak_...`（Auth Key 自助注册）或 `osm_nt_...`（预置节点隧道凭据）。
+- **持久节点（`ephemeral: false`）**：首次启动使用 `osm_ak_...` 注册后，会将分配的 `host_id`、`agent_id` 与 `node_token` 原子写入 `state_file`（权限 `0600`）。后续重启直接复用 `state_file` 建连，即使使用的是一次性 Auth Key 或后续移除了初始注册文件也能正常重连。
+- **临时节点（`ephemeral: true`）**：保持 `token_file`（或 `auth_key_file`）指向一枚**可复用** Auth Key；节点每次断线被 Server 自动清理后，重新连接或重启时会自动重读该文件重新注册。
+- **节点策略标签文件（`node_labels_file` / `--labels-file`）**：自动兼容 JSON 对象（`{"az":"ap-east-1a","gpu":"h100"}`）与按行 `key=value` 格式（忽略空行与 `#` 注释，支持单双引号与 Kubernetes Downward API 挂载格式），每次建连/重连重读最新文件内容，并在不覆盖服务端/Auth Key 锁定标签的前提下同步到节点的 `policy_labels`。

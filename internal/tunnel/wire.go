@@ -44,6 +44,35 @@ func ValidID(s string) bool {
 	return true
 }
 
+// ValidLabelKey reports whether k is a safe label key: 1-63 ASCII bytes from
+// [A-Za-z0-9._/-]. Hand-written instead of regexp to keep the Agent binary small.
+func ValidLabelKey(k string) bool {
+	if len(k) == 0 || len(k) > 63 {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '/' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidLabelValue reports whether v is a safe label value: 0-256 bytes with no
+// ASCII control characters.
+func ValidLabelValue(v string) bool {
+	if len(v) > 256 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 // Binding is obtained from authenticated registration, never from the stream.
 type Binding struct {
 	HostID string

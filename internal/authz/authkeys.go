@@ -145,12 +145,13 @@ type CreateAuthKeyParams struct {
 }
 
 // EnrollRequest contains the Agent-supplied fields for self-registration.
-// PolicyLabels and AllowedLoginUsers never come from the Agent; they are
-// stamped exclusively from the verified AuthKey on the Server.
+// Preset PolicyLabels and AllowedLoginUsers stamped on the AuthKey always take
+// precedence; non-conflicting Agent NodeLabels are merged beneath them.
 type EnrollRequest struct {
 	HostID      string
 	DisplayName string
 	SSHHostKeys []string
+	NodeLabels  map[string]string
 }
 
 // EnrollResult holds the newly registered Host and its dedicated per-node token.
@@ -274,7 +275,7 @@ func (m *AuthKeyManager) Create(now time.Time, p CreateAuthKeyParams) (AuthKey, 
 	}
 	labels := make(map[string]string, len(p.PolicyLabels))
 	for k, v := range p.PolicyLabels {
-		if !labelRe.MatchString(k) || len(v) > 256 {
+		if !labelRe.MatchString(k) || !validLabelValue(v) {
 			return AuthKey{}, "", fmt.Errorf("authz: invalid policy label %q", k)
 		}
 		labels[k] = v
@@ -483,6 +484,14 @@ func (m *AuthKeyManager) EnrollNode(now time.Time, rawAuthKey string, store *Sto
 		}
 		hostKeys = append(hostKeys, hk)
 	}
+	if len(req.NodeLabels) > 64 {
+		return nil, errors.New("authz: too many node_labels (max 64)")
+	}
+	for k, v := range req.NodeLabels {
+		if !labelRe.MatchString(k) || !validLabelValue(v) {
+			return nil, fmt.Errorf("authz: invalid node label %q", k)
+		}
+	}
 
 	keyHash := HashSecret(rawAuthKey)
 
@@ -503,10 +512,13 @@ func (m *AuthKeyManager) EnrollNode(now time.Time, rawAuthKey string, store *Sto
 		return nil, ErrAuthKeyExhausted
 	}
 
+	labels, agentLabels := mergeAgentLabels(ent.key.PolicyLabels, nil, req.NodeLabels)
+	if len(labels) > 64 {
+		return nil, errors.New("authz: combined policy_labels exceed limit (max 64)")
+	}
+
 	nodeToken := NodeTokenPrefix + randHex(32)
 	nodeTokenHash := HashSecret(nodeToken)
-	labels := make(map[string]string, len(ent.key.PolicyLabels))
-	maps.Copy(labels, ent.key.PolicyLabels)
 
 	regAt := now
 	candidate := &Host{
@@ -514,6 +526,7 @@ func (m *AuthKeyManager) EnrollNode(now time.Time, rawAuthKey string, store *Sto
 		DisplayName:       displayName,
 		ConnectionMode:    ConnModeTunnel,
 		PolicyLabels:      labels,
+		AgentLabels:       agentLabels,
 		AllowedLoginUsers: slices.Clone(ent.key.AllowedLoginUsers),
 		SSHHostKeys:       hostKeys,
 		AuthKeyID:         ent.key.ID,

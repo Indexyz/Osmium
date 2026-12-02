@@ -379,9 +379,13 @@ func TestSQLiteAuthKeysAndEnrolledHostsPersistence(t *testing.T) {
 	res1, err := mgr.EnrollNode(now, singleRaw, store, authz.EnrollRequest{
 		HostID:      "db-node-1",
 		SSHHostKeys: []string{hk},
+		NodeLabels:  map[string]string{"az": "ap-east-1a", "env": "forged"},
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, changed, err := store.SyncAgentLabels(res1.Host.ID, res1.Host.Agent.ID, map[string]string{"az": "ap-east-1b", "rack": "r-3"}); err != nil || !changed {
+		t.Fatalf("SyncAgentLabels persisted update failed: changed=%v err=%v", changed, err)
 	}
 	res2, err := mgr.EnrollNode(now, reusableRaw, store, authz.EnrollRequest{
 		HostID:      "worker-ephem-1",
@@ -443,6 +447,9 @@ func TestSQLiteAuthKeysAndEnrolledHostsPersistence(t *testing.T) {
 	h1, ok := store2.Current().Host("db-node-1")
 	if !ok || h1.AuthKeyID != singleMeta.ID || h1.Ephemeral {
 		t.Fatalf("persistent enrolled host lost provenance: %+v", h1)
+	}
+	if h1.PolicyLabels["env"] != "prod" || h1.PolicyLabels["az"] != "ap-east-1b" || h1.PolicyLabels["rack"] != "r-3" || h1.AgentLabels["az"] != "ap-east-1b" {
+		t.Fatalf("persistent enrolled host lost synced AgentLabels/PolicyLabels: %+v", h1)
 	}
 	if _, ok := store2.Current().HostByAgentTokenHash(authz.HashSecret(res1.NodeToken)); !ok {
 		t.Fatal("persistent node token hash lookup failed after restart")

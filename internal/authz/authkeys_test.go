@@ -252,3 +252,74 @@ func TestAuthKeySevenDayAutoCleanup(t *testing.T) {
 		t.Fatalf("expected only keep-forever after 7d cleanup, got %+v", got)
 	}
 }
+
+func TestNodeLabelsMergePrecedenceAndDynamicSync(t *testing.T) {
+	st := NewStore(mustParse(t, doc(
+		`{"id":"g-gpu","subjects":[{"user_id":"u-alice"}],"hosts":{"labels":{"env":"prod","gpu":"h100"}},"logins":["ops"]}`,
+	)))
+	mgr, err := NewAuthKeyManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+
+	// Auth Key pins env=prod; Agent tries to override env=dev while supplying gpu=h100 + az=ap-east-1a.
+	_, akRaw, err := mgr.Create(now, CreateAuthKeyParams{
+		Name:              "gpu-pool",
+		CreatedBy:         "u-admin",
+		Reusable:          true,
+		PolicyLabels:      map[string]string{"env": "prod"},
+		AllowedLoginUsers: []string{"ops"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Negative check: invalid node label key must fail without burning a single-use key.
+	if _, err := mgr.EnrollNode(now, akRaw, st, EnrollRequest{
+		HostID:      "gpu-node-bad",
+		SSHHostKeys: []string{hostKey},
+		NodeLabels:  map[string]string{"bad key!": "v"},
+	}); err == nil {
+		t.Fatal("accepted invalid node label key")
+	}
+
+	res, err := mgr.EnrollNode(now, akRaw, st, EnrollRequest{
+		HostID:      "gpu-node-1",
+		SSHHostKeys: []string{hostKey},
+		NodeLabels:  map[string]string{"env": "dev", "gpu": "h100", "az": "ap-east-1a"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := st.Current().Host(res.Host.ID)
+	if h.PolicyLabels["env"] != "prod" || h.PolicyLabels["gpu"] != "h100" || h.PolicyLabels["az"] != "ap-east-1a" {
+		t.Fatalf("unexpected enrolled PolicyLabels: %+v", h.PolicyLabels)
+	}
+	if _, pinned := h.AgentLabels["env"]; pinned {
+		t.Fatalf("AuthKey-pinned env must not be tracked as Agent-owned: %+v", h.AgentLabels)
+	}
+	if d := st.Current().Check(alice, res.Host.ID, "ops"); !d.Allowed {
+		t.Fatalf("expected alice to match g-gpu via merged PolicyLabels: %+v", d)
+	}
+
+	// Unchanged reconnect must be a fast no-op (changed == false).
+	if _, changed, err := st.SyncAgentLabels(res.Host.ID, res.Host.Agent.ID, map[string]string{"env": "forged", "gpu": "h100", "az": "ap-east-1a"}); err != nil || changed {
+		t.Fatalf("expected unchanged SyncAgentLabels no-op, got changed=%v err=%v", changed, err)
+	}
+
+	// Reconnect removing gpu=h100 and adding cordoned=true must revoke g-gpu while keeping pinned env=prod!
+	if _, changed, err := st.SyncAgentLabels(res.Host.ID, res.Host.Agent.ID, map[string]string{"env": "forged", "az": "ap-east-1b", "cordoned": "true"}); err != nil || !changed {
+		t.Fatalf("expected changed SyncAgentLabels, got changed=%v err=%v", changed, err)
+	}
+	hAfter, _ := st.Current().Host(res.Host.ID)
+	if hAfter.PolicyLabels["env"] != "prod" || hAfter.PolicyLabels["az"] != "ap-east-1b" || hAfter.PolicyLabels["cordoned"] != "true" {
+		t.Fatalf("unexpected updated PolicyLabels: %+v", hAfter.PolicyLabels)
+	}
+	if _, hasGPU := hAfter.PolicyLabels["gpu"]; hasGPU {
+		t.Fatalf("stale Agent label gpu was not removed: %+v", hAfter.PolicyLabels)
+	}
+	if d := st.Current().Check(alice, res.Host.ID, "ops"); d.Allowed {
+		t.Fatal("alice should lose g-gpu access after gpu=h100 was removed on reconnect")
+	}
+}

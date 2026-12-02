@@ -118,6 +118,12 @@ in
             description = "Agent mTLS client private key file (reloaded automatically on mtime change).";
           };
 
+          token_file = lib.mkOption {
+            type = lib.types.nullOr osmiumLib.pathStrType;
+            default = null;
+            description = "Runtime secret file containing an Osmium Auth Key (`osm_ak_...`) or enrolled Node Token (`osm_nt_...`).";
+          };
+
           auth_key_file = lib.mkOption {
             type = lib.types.nullOr osmiumLib.pathStrType;
             default = null;
@@ -157,6 +163,23 @@ in
             description = "Loopback target `sshd` address (`127.0.0.1:<port>` or `[::1]:<port>`).";
           };
 
+          node_labels = lib.mkOption {
+            type = lib.types.nullOr (lib.types.attrsOf lib.types.str);
+            default = null;
+            example = {
+              az = "ap-east-1a";
+              role = "worker";
+            };
+            description = "Optional node policy labels sent to the Server (merged below Server/Auth Key pinned policy_labels).";
+          };
+
+          node_labels_file = lib.mkOption {
+            type = lib.types.nullOr osmiumLib.pathStrType;
+            default = null;
+            example = "/run/osmium-agent/labels";
+            description = "Optional runtime file (JSON object or `key=value` lines, re-read on each connect/reconnect) providing node policy labels.";
+          };
+
           reported_labels = lib.mkOption {
             type = lib.types.attrsOf lib.types.str;
             default = {
@@ -180,20 +203,26 @@ in
           let
             hasCert = cfg.settings.client_cert != null && cfg.settings.client_cert != "";
             hasKey = cfg.settings.client_key != null && cfg.settings.client_key != "";
-            hasAuthKey =
-              (cfg.settings.auth_key_file != null && cfg.settings.auth_key_file != "")
-              || (cfg.settings.state_file != null && cfg.settings.state_file != "");
+            hasTokenFile = cfg.settings.token_file != null && cfg.settings.token_file != "";
+            hasAuthKeyFile = cfg.settings.auth_key_file != null && cfg.settings.auth_key_file != "";
+            hasStateFile = cfg.settings.state_file != null && cfg.settings.state_file != "";
           in
-          (hasCert == hasKey) && (hasCert || hasAuthKey);
-        message = "services.osmium.agent: set either settings.client_cert + settings.client_key, or settings.auth_key_file.";
+          (hasCert == hasKey)
+          && !(hasTokenFile && hasAuthKeyFile)
+          && (hasCert || hasTokenFile || hasAuthKeyFile || hasStateFile);
+        message = "services.osmium.agent: set either settings.client_cert + settings.client_key, or at most one of settings.token_file / settings.auth_key_file.";
       }
     ];
 
     warnings =
       lib.optional (cfg.configFile == null && osmiumLib.isStorePathStr cfg.settings.client_key)
         "services.osmium.agent.settings.client_key points to the world-readable Nix store (${cfg.settings.client_key}). Use a runtime secret path in production."
-      ++ lib.optional (cfg.configFile == null && osmiumLib.isStorePathStr cfg.settings.auth_key_file)
-        "services.osmium.agent.settings.auth_key_file points to the world-readable Nix store (${cfg.settings.auth_key_file}). Use a runtime secret path in production.";
+      ++
+        lib.optional (cfg.configFile == null && osmiumLib.isStorePathStr cfg.settings.token_file)
+          "services.osmium.agent.settings.token_file points to the world-readable Nix store (${cfg.settings.token_file}). Use a runtime secret path in production."
+      ++
+        lib.optional (cfg.configFile == null && osmiumLib.isStorePathStr cfg.settings.auth_key_file)
+          "services.osmium.agent.settings.auth_key_file points to the world-readable Nix store (${cfg.settings.auth_key_file}). Use a runtime secret path in production.";
 
     users.users = lib.mkIf (cfg.user == "osmium-agent") {
       osmium-agent = {

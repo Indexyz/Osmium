@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +29,11 @@ import (
 
 	"github.com/indexyz/osmium/internal/protocol"
 	"github.com/indexyz/osmium/internal/tunnel"
+)
+
+const (
+	maxTokenFileBytes  = 8 * 1024
+	maxLabelsFileBytes = 64 * 1024
 )
 
 var errNodeTokenRejected = errors.New("agent: server rejected node token (401)")
@@ -42,6 +48,8 @@ var defaultSSHHostKeyPaths = []string{
 type Options struct {
 	ServerURL       string // wss://server:8443 (no path)
 	TLS             *tls.Config
+	Token           string   // optional osm_ak_... or osm_nt_...
+	TokenFile       string   // optional path to file containing osm_ak_... or osm_nt_... (re-read on connect/reconnect)
 	AuthKey         string   // optional plaintext osm_ak_... for self-registration
 	AuthKeyFile     string   // optional path to file containing osm_ak_...
 	NodeToken       string   // optional pre-enrolled osm_nt_... token
@@ -51,6 +59,8 @@ type Options struct {
 	SSHHostKeys     []string // optional inline OpenSSH host public keys
 	SSHHostKeyFiles []string // optional paths to ssh_host_*_key.pub (auto-discovers /etc/ssh/* when empty)
 	SSHTarget       string
+	NodeLabels      map[string]string // optional node policy_labels (merged beneath NodeLabelsFile and Server/AuthKey pinned labels)
+	NodeLabelsFile  string            // optional path to JSON or key=value file, re-read on each connect/reconnect
 	Labels          map[string]string
 	Version         string
 	MaxStreams      int
@@ -165,15 +175,181 @@ func sanitizeHostname(raw string) string {
 	return strings.Trim(b.String(), "-.")
 }
 
-func resolveAuthKey(o Options) (string, error) {
-	if o.AuthKeyFile != "" {
-		b, err := os.ReadFile(o.AuthKeyFile)
-		if err != nil {
-			return "", fmt.Errorf("read auth_key_file: %w", err)
-		}
-		return strings.TrimSpace(string(b)), nil
+func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
-	return strings.TrimSpace(o.AuthKey), nil
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > maxBytes {
+		return nil, fmt.Errorf("exceeds %d bytes", maxBytes)
+	}
+	return b, nil
+}
+
+func classifyToken(raw, source string) (authKey string, nodeToken string, err error) {
+	tok := strings.TrimSpace(raw)
+	if tok == "" {
+		return "", "", fmt.Errorf("agent: %s is empty", source)
+	}
+	if len(tok) > 256 {
+		return "", "", fmt.Errorf("agent: %s exceeds maximum token length", source)
+	}
+	for i := 0; i < len(tok); i++ {
+		if tok[i] <= 0x20 || tok[i] >= 0x7f {
+			return "", "", fmt.Errorf("agent: %s contains whitespace or control characters", source)
+		}
+	}
+	switch {
+	case strings.HasPrefix(tok, protocol.AuthKeyPrefix) && len(tok) > len(protocol.AuthKeyPrefix):
+		return tok, "", nil
+	case strings.HasPrefix(tok, protocol.NodeTokenPrefix) && len(tok) > len(protocol.NodeTokenPrefix):
+		return "", tok, nil
+	default:
+		return "", "", fmt.Errorf("agent: %s must start with %s or %s", source, protocol.AuthKeyPrefix, protocol.NodeTokenPrefix)
+	}
+}
+
+func resolveConfiguredCredential(o Options) (authKey string, nodeToken string, err error) {
+	switch {
+	case o.TokenFile != "":
+		b, err := readBoundedFile(o.TokenFile, maxTokenFileBytes)
+		if err != nil {
+			return "", "", fmt.Errorf("read token_file: %w", err)
+		}
+		return classifyToken(string(b), "token_file")
+	case o.Token != "":
+		return classifyToken(o.Token, "token")
+	case o.AuthKeyFile != "":
+		b, err := readBoundedFile(o.AuthKeyFile, maxTokenFileBytes)
+		if err != nil {
+			return "", "", fmt.Errorf("read auth_key_file: %w", err)
+		}
+		key := strings.TrimSpace(string(b))
+		if key == "" {
+			return "", "", errors.New("agent: auth_key_file is empty")
+		}
+		return key, "", nil
+	case o.AuthKey != "":
+		return strings.TrimSpace(o.AuthKey), "", nil
+	default:
+		return "", "", nil
+	}
+}
+
+// ParseNodeLabels parses node policy labels from either a JSON object
+// (`{"k":"v"}`) or line-oriented `key=value` text (ignoring blank lines and `#`
+// comments, with optional `export ` prefix and single/double-quoted values).
+func ParseNodeLabels(raw []byte) (map[string]string, error) {
+	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
+	trimmed := bytes.TrimSpace(raw)
+	out := make(map[string]string)
+	if len(trimmed) == 0 {
+		return out, nil
+	}
+	if trimmed[0] == '{' {
+		var rawMap map[string]any
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		if err := dec.Decode(&rawMap); err != nil {
+			return nil, fmt.Errorf("invalid JSON node labels: %w", err)
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			return nil, errors.New("trailing data after JSON node labels")
+		}
+		for k, v := range rawMap {
+			s, ok := v.(string)
+			if !ok {
+				return nil, fmt.Errorf("node label %q must have a string value", k)
+			}
+			out[k] = s
+		}
+	} else {
+		lines := strings.Split(string(raw), "\n")
+		for idx, rawLine := range lines {
+			line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if strings.HasPrefix(line, "export ") || strings.HasPrefix(line, "export\t") {
+				line = strings.TrimSpace(line[len("export"):])
+			}
+			eq := strings.IndexByte(line, '=')
+			if eq <= 0 {
+				return nil, fmt.Errorf("line %d: expected key=value", idx+1)
+			}
+			key := strings.TrimSpace(line[:eq])
+			val := strings.TrimSpace(line[eq+1:])
+			if strings.HasPrefix(val, "\"") {
+				unq, err := strconv.Unquote(val)
+				if err != nil {
+					return nil, fmt.Errorf("line %d: invalid quoted value for %q: %w", idx+1, key, err)
+				}
+				val = unq
+			} else if strings.HasPrefix(val, "'") {
+				if len(val) < 2 || !strings.HasSuffix(val, "'") {
+					return nil, fmt.Errorf("line %d: unterminated single-quoted value for %q", idx+1, key)
+				}
+				val = val[1 : len(val)-1]
+			}
+			out[key] = val
+		}
+	}
+	if len(out) > 64 {
+		return nil, errors.New("too many node labels (max 64)")
+	}
+	for k, v := range out {
+		if !tunnel.ValidLabelKey(k) {
+			return nil, fmt.Errorf("invalid node label key %q", k)
+		}
+		if !tunnel.ValidLabelValue(v) {
+			return nil, fmt.Errorf("invalid value for node label %q", k)
+		}
+	}
+	return out, nil
+}
+
+// LoadNodeLabelsFile reads and parses a node labels file (JSON or key=value).
+func LoadNodeLabelsFile(path string) (map[string]string, error) {
+	b, err := readBoundedFile(path, maxLabelsFileBytes)
+	if err != nil {
+		return nil, fmt.Errorf("read node_labels_file: %w", err)
+	}
+	labels, err := ParseNodeLabels(b)
+	if err != nil {
+		return nil, fmt.Errorf("parse node_labels_file: %w", err)
+	}
+	return labels, nil
+}
+
+func resolveNodeLabels(o Options) (map[string]string, error) {
+	if len(o.NodeLabels) == 0 && o.NodeLabelsFile == "" {
+		return nil, nil
+	}
+	merged := make(map[string]string, len(o.NodeLabels))
+	for k, v := range o.NodeLabels {
+		if !tunnel.ValidLabelKey(k) || !tunnel.ValidLabelValue(v) {
+			return nil, fmt.Errorf("agent: invalid node label %q", k)
+		}
+		merged[k] = v
+	}
+	if o.NodeLabelsFile != "" {
+		fromFile, err := LoadNodeLabelsFile(o.NodeLabelsFile)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range fromFile {
+			merged[k] = v
+		}
+	}
+	if len(merged) > 64 {
+		return nil, errors.New("agent: combined node_labels exceed limit (max 64)")
+	}
+	return merged, nil
 }
 
 func collectSSHHostKeys(o Options) ([]string, error) {
@@ -214,13 +390,13 @@ func collectSSHHostKeys(o Options) ([]string, error) {
 	return out, nil
 }
 
-func enrollWithAuthKey(ctx context.Context, client *http.Client, o Options, preferredHostID string) (protocol.RegisterResponse, error) {
-	rawKey, err := resolveAuthKey(o)
-	if err != nil {
-		return protocol.RegisterResponse{}, err
-	}
+func enrollWithAuthKey(ctx context.Context, client *http.Client, o Options, rawKey, preferredHostID string) (protocol.RegisterResponse, error) {
 	if rawKey == "" {
 		return protocol.RegisterResponse{}, errors.New("agent: node not enrolled and no auth_key configured")
+	}
+	nodeLabels, err := resolveNodeLabels(o)
+	if err != nil {
+		return protocol.RegisterResponse{}, err
 	}
 	hostKeys, err := collectSSHHostKeys(o)
 	if err != nil {
@@ -239,6 +415,7 @@ func enrollWithAuthKey(ctx context.Context, client *http.Client, o Options, pref
 		HostID:         hostID,
 		DisplayName:    o.DisplayName,
 		SSHHostKeys:    hostKeys,
+		NodeLabels:     nodeLabels,
 		ReportedLabels: o.Labels,
 	})
 	if err != nil {
@@ -292,23 +469,23 @@ func Run(ctx context.Context, o Options) error {
 	}
 
 	usesMTLS := o.TLS != nil && (len(o.TLS.Certificates) > 0 || o.TLS.GetClientCertificate != nil)
-	nodeToken := strings.TrimSpace(o.NodeToken)
+	enrolledToken := strings.TrimSpace(o.NodeToken)
 	preferredHostID := strings.TrimSpace(o.HostID)
-	if !usesMTLS && nodeToken == "" {
+	if !usesMTLS && enrolledToken == "" {
 		if st, ok := loadStateFile(o.StateFile); ok {
-			nodeToken = st.NodeToken
+			enrolledToken = st.NodeToken
 			if preferredHostID == "" {
 				preferredHostID = st.HostID
 			}
 		}
 	}
 
-	enrollAndSave := func() error {
-		reg, err := enrollWithAuthKey(ctx, client, o, preferredHostID)
+	enrollAndSave := func(rawAuthKey string) error {
+		reg, err := enrollWithAuthKey(ctx, client, o, rawAuthKey, preferredHostID)
 		if err != nil {
 			return err
 		}
-		nodeToken = reg.NodeToken
+		enrolledToken = reg.NodeToken
 		if o.HostID == "" {
 			preferredHostID = reg.HostID
 		}
@@ -332,26 +509,45 @@ func Run(ctx context.Context, o Options) error {
 	backoff := time.Second
 	for {
 		start := time.Now()
-		var err error
-		if !usesMTLS && nodeToken == "" {
-			err = enrollAndSave()
+		var (
+			activeToken string
+			err         error
+		)
+		if !usesMTLS {
+			cfgAuthKey, cfgNodeToken, tokErr := resolveConfiguredCredential(o)
+			if tokErr != nil && !(enrolledToken != "" && errors.Is(tokErr, os.ErrNotExist)) {
+				err = tokErr
+			} else if cfgNodeToken != "" {
+				activeToken = cfgNodeToken
+			} else {
+				if enrolledToken == "" {
+					err = enrollAndSave(cfgAuthKey)
+				}
+				activeToken = enrolledToken
+			}
 		}
 		if err == nil {
-			err = runEpoch(ctx, client, o, nodeToken)
+			err = runEpoch(ctx, client, o, activeToken)
 			if errors.Is(err, errNodeTokenRejected) && !usesMTLS {
 				// Node was deleted on the server (e.g. ephemeral node disconnected
-				// or removed by admin). Clear token and re-enroll immediately if an
-				// Auth Key is available.
-				nodeToken = ""
-				if o.StateFile != "" {
-					_ = os.Remove(o.StateFile)
+				// or removed by admin) or token rotated. Re-read configured token
+				// and either connect with rotated osm_nt_... or re-enroll with osm_ak_....
+				wasEnrolled := enrolledToken != "" && activeToken == enrolledToken
+				if wasEnrolled {
+					enrolledToken = ""
+					if o.StateFile != "" {
+						_ = os.Remove(o.StateFile)
+					}
 				}
-				if o.AuthKey != "" || o.AuthKeyFile != "" {
+				reAuthKey, reNodeToken, reErr := resolveConfiguredCredential(o)
+				if reErr == nil && reNodeToken != "" && reNodeToken != activeToken {
+					err = runEpoch(ctx, client, o, reNodeToken)
+				} else if reErr == nil && reAuthKey != "" {
 					o.Log.Info("node registration no longer present on server; re-enrolling with auth key")
-					if regErr := enrollAndSave(); regErr != nil {
+					if regErr := enrollAndSave(reAuthKey); regErr != nil {
 						err = regErr
 					} else {
-						err = runEpoch(ctx, client, o, nodeToken)
+						err = runEpoch(ctx, client, o, enrolledToken)
 					}
 				}
 			}
@@ -389,6 +585,11 @@ type agentMux struct {
 }
 
 func runEpoch(parent context.Context, client *http.Client, o Options, nodeToken string) error {
+	nodeLabels, err := resolveNodeLabels(o)
+	if err != nil {
+		return err
+	}
+
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
@@ -415,7 +616,11 @@ func runEpoch(parent context.Context, client *http.Client, o Options, nodeToken 
 	}
 	ws.SetReadLimit(protocol.MaxControlMessage)
 
-	helloBytes, err := protocol.Encode(protocol.TypeHello, protocol.Hello{AgentVersion: o.Version, ReportedLabels: o.Labels})
+	helloBytes, err := protocol.Encode(protocol.TypeHello, protocol.Hello{
+		AgentVersion:   o.Version,
+		ReportedLabels: o.Labels,
+		NodeLabels:     nodeLabels,
+	})
 	if err != nil {
 		return fmt.Errorf("encode hello: %w", err)
 	}

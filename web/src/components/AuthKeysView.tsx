@@ -68,11 +68,12 @@ function buildAgentConfigExample(ephemeral: boolean): string {
   const cfg: Record<string, unknown> = {
     server_url: `wss://${host}:8443`,
     server_ca: "/etc/osmium-agent/agent-ca.crt",
-    auth_key_file: "/etc/osmium-agent/auth.key",
+    token_file: "/etc/osmium-agent/token",
   };
   if (!ephemeral) {
     cfg.state_file = "/var/lib/osmium-agent/state.json";
   }
+  cfg.node_labels_file = "/etc/osmium-agent/labels";
   cfg.ssh_host_key_files = ["/etc/ssh/ssh_host_ed25519_key.pub"];
   cfg.ssh_target = "127.0.0.1:22";
   return JSON.stringify(cfg, null, 2);
@@ -870,7 +871,7 @@ export default function AuthKeysView({ csrfToken, onActiveCountChange }: Props) 
                   {buildAgentConfigExample(issued.auth_key.ephemeral)}
                 </pre>
                 <p className="coss-field__hint">
-                  将上方密钥写入目标机器的 /etc/osmium-agent/auth.key 并启动服务即可接入。
+                  将上方密钥写入目标机器的 /etc/osmium-agent/token 并启动服务即可接入。
                 </p>
               </div>
             </div>

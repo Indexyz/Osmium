@@ -46,4 +46,23 @@ func TestLoadAgentAuthModes(t *testing.T) {
 	if _, err := config.LoadAgent(write("both-ak.json", `{"server_url":"wss://s:8443","auth_key":"osm_ak_example","auth_key_file":"/k"}`)); err == nil {
 		t.Fatal("accepted agent config with both auth_key and auth_key_file")
 	}
+	// Both token_file and auth_key_file together must fail.
+	if _, err := config.LoadAgent(write("both-tok.json", `{"server_url":"wss://s:8443","token_file":"/t","auth_key_file":"/k"}`)); err == nil {
+		t.Fatal("accepted agent config with both token_file and auth_key_file")
+	}
+	// Valid token_file + node_labels + node_labels_file must succeed.
+	cfg, err := config.LoadAgent(write("tok.json", `{"server_url":"wss://s:8443","token_file":"/run/secrets/tok","node_labels":{"role":"worker"},"node_labels_file":"/run/osmium/labels"}`))
+	if err != nil {
+		t.Fatalf("LoadAgent(token_file+node_labels_file) failed: %v", err)
+	}
+	if cfg.TokenFile != "/run/secrets/tok" || cfg.NodeLabelsFile != "/run/osmium/labels" || cfg.NodeLabels["role"] != "worker" {
+		t.Fatalf("unexpected parsed config: %+v", cfg)
+	}
+	// Invalid inline node_labels key or control-character value must fail.
+	if _, err := config.LoadAgent(write("bad-lbl-key.json", `{"server_url":"wss://s:8443","token_file":"/t","node_labels":{"bad key!":"v"}}`)); err == nil {
+		t.Fatal("accepted invalid inline node_labels key")
+	}
+	if _, err := config.LoadAgent(write("bad-lbl-val.json", `{"server_url":"wss://s:8443","token_file":"/t","node_labels":{"az":"bad\nval"}}`)); err == nil {
+		t.Fatal("accepted control character in inline node_labels value")
+	}
 }

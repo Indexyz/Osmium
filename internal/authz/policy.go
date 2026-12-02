@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"regexp"
@@ -70,6 +71,45 @@ func isSHA256Hex(s string) bool {
 		}
 	}
 	return true
+}
+
+func validLabelValue(v string) bool {
+	if len(v) > 256 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// mergeAgentLabels computes the effective PolicyLabels and AgentLabels for a
+// host given its current PolicyLabels, previously synced AgentLabels, and
+// newly received nodeLabels from the Agent. Operator/Auth-Key pinned keys
+// (keys in curPolicy not managed by curAgent) always take precedence.
+func mergeAgentLabels(curPolicy, curAgent, nodeLabels map[string]string) (map[string]string, map[string]string) {
+	base := make(map[string]string, len(curPolicy))
+	for k, v := range curPolicy {
+		if _, managedByAgent := curAgent[k]; !managedByAgent {
+			base[k] = v
+		}
+	}
+	newPolicy := make(map[string]string, len(base)+len(nodeLabels))
+	maps.Copy(newPolicy, base)
+	var newAgent map[string]string
+	for k, v := range nodeLabels {
+		if _, pinned := base[k]; pinned {
+			continue
+		}
+		if newAgent == nil {
+			newAgent = make(map[string]string, len(nodeLabels))
+		}
+		newPolicy[k] = v
+		newAgent[k] = v
+	}
+	return newPolicy, newAgent
 }
 
 // ValidateSSHAddress checks that addr is a safe host:port literal for direct
@@ -153,14 +193,16 @@ type AgentBinding struct {
 	TokenHash    string `json:"token_hash,omitempty"`
 }
 
-// Host is a trusted inventory entry. PolicyLabels are maintained by the
-// operator (or stamped from a trusted Auth Key); Agent-reported labels never land here.
+// Host is a trusted inventory entry. Operator-configured and Auth-Key-preset
+// PolicyLabels always take precedence over Agent-synced node_labels (tracked in
+// AgentLabels); informational reported_labels never land here.
 type Host struct {
 	ID                 string            `json:"id"`
 	DisplayName        string            `json:"display_name"`
 	ConnectionMode     string            `json:"connection_mode,omitempty"` // "tunnel" (default), "direct", "both"
 	SSHAddress         string            `json:"ssh_address,omitempty"`     // trusted host:port for direct/both
 	PolicyLabels       map[string]string `json:"policy_labels"`
+	AgentLabels        map[string]string `json:"agent_labels,omitempty"` // subset of PolicyLabels managed by Agent node_labels
 	AllowedLoginUsers  []string          `json:"allowed_login_users"`
 	SSHHostKeys        []string          `json:"ssh_host_keys,omitempty"`
 	HostCertPrincipals []string          `json:"host_cert_principals,omitempty"`
@@ -215,6 +257,12 @@ func cloneHost(src *Host) *Host {
 	cp.PolicyLabels = make(map[string]string, len(src.PolicyLabels))
 	for k, v := range src.PolicyLabels {
 		cp.PolicyLabels[k] = v
+	}
+	if len(src.AgentLabels) > 0 {
+		cp.AgentLabels = make(map[string]string, len(src.AgentLabels))
+		maps.Copy(cp.AgentLabels, src.AgentLabels)
+	} else {
+		cp.AgentLabels = nil
 	}
 	cp.AllowedLoginUsers = slices.Clone(src.AllowedLoginUsers)
 	cp.SSHHostKeys = slices.Clone(src.SSHHostKeys)
@@ -503,9 +551,23 @@ func validateAndCompileHost(h *Host, hasHostCA bool) error {
 		return fmt.Errorf("policy: host %q has too many labels", h.ID)
 	}
 	for k, v := range h.PolicyLabels {
-		if !labelRe.MatchString(k) || len(v) > 256 {
+		if !labelRe.MatchString(k) || !validLabelValue(v) {
 			return fmt.Errorf("policy: host %q has invalid label %q", h.ID, k)
 		}
+	}
+	if len(h.AgentLabels) > 64 {
+		return fmt.Errorf("policy: host %q has too many agent_labels", h.ID)
+	}
+	for k, v := range h.AgentLabels {
+		if !labelRe.MatchString(k) || !validLabelValue(v) {
+			return fmt.Errorf("policy: host %q has invalid agent_label %q", h.ID, k)
+		}
+		if pv, ok := h.PolicyLabels[k]; !ok || pv != v {
+			delete(h.AgentLabels, k)
+		}
+	}
+	if len(h.AgentLabels) == 0 {
+		h.AgentLabels = nil
 	}
 	h.allowedSet = make(map[string]struct{}, len(h.AllowedLoginUsers))
 	for _, l := range h.AllowedLoginUsers {
@@ -1369,11 +1431,95 @@ func (st *Store) PruneEphemeralHosts() ([]string, error) {
 	return removedIDs, nil
 }
 
+// SyncAgentLabels reconciles Agent-supplied node_labels onto hostID while
+// strictly preserving any operator-configured or Auth-Key-stamped PolicyLabels.
+// When labels are unchanged (the common reconnect path across 50k+ hosts), it
+// returns without acquiring the store write lock or touching SQLite.
+func (st *Store) SyncAgentLabels(hostID, agentID string, nodeLabels map[string]string) (*Snapshot, bool, error) {
+	if len(nodeLabels) > 64 {
+		return nil, false, errors.New("policy: too many node_labels (max 64)")
+	}
+	for k, v := range nodeLabels {
+		if !labelRe.MatchString(k) || !validLabelValue(v) {
+			return nil, false, fmt.Errorf("policy: invalid node label %q", k)
+		}
+	}
+
+	cur := st.Current()
+	if curH, ok := cur.Host(hostID); ok && curH.Agent.ID == agentID && !curH.Disabled && curH.AllowsTunnel() {
+		if len(curH.AgentLabels) == 0 && len(nodeLabels) == 0 {
+			return cur, false, nil
+		}
+		wantPolicy, wantAgent := mergeAgentLabels(curH.PolicyLabels, curH.AgentLabels, nodeLabels)
+		if len(wantPolicy) <= 64 && maps.Equal(curH.PolicyLabels, wantPolicy) && maps.Equal(curH.AgentLabels, wantAgent) {
+			return cur, false, nil
+		}
+	}
+
+	st.mu.Lock()
+	curH := st.cur.hosts[hostID]
+	if curH == nil || curH.Agent.ID != agentID || curH.Disabled || !curH.AllowsTunnel() {
+		st.mu.Unlock()
+		return nil, false, errors.New("policy: host is not active for agent")
+	}
+	wantPolicy, wantAgent := mergeAgentLabels(curH.PolicyLabels, curH.AgentLabels, nodeLabels)
+	if len(wantPolicy) > 64 {
+		st.mu.Unlock()
+		return nil, false, errors.New("policy: combined host labels exceed limit (max 64)")
+	}
+	if maps.Equal(curH.PolicyLabels, wantPolicy) && maps.Equal(curH.AgentLabels, wantAgent) {
+		snap := st.cur
+		st.mu.Unlock()
+		return snap, false, nil
+	}
+
+	doc := st.cur.Document()
+	for _, dh := range doc.Hosts {
+		if dh.ID == hostID {
+			dh.PolicyLabels = wantPolicy
+			dh.AgentLabels = wantAgent
+			break
+		}
+	}
+	snap, err := Build(doc)
+	if err != nil {
+		st.mu.Unlock()
+		return nil, false, err
+	}
+	if st.persister != nil {
+		if err := st.persister.UpsertHost(snap.hosts[hostID]); err != nil {
+			st.mu.Unlock()
+			return nil, false, err
+		}
+	}
+	st.rev++
+	snap.Revision = st.rev
+	st.cur = snap
+	ls := slices.Clone(st.listeners)
+	st.mu.Unlock()
+
+	for _, l := range ls {
+		l(snap)
+	}
+	return snap, true, nil
+}
+
 // ReloadPreservingEnrolled replaces static policy rules from fileSnap while
 // keeping dynamically Auth-Key-enrolled hosts that do not collide with fileSnap.
 func (st *Store) ReloadPreservingEnrolled(fileSnap *Snapshot) (*Snapshot, error) {
 	st.mu.Lock()
 	doc := fileSnap.Document()
+	for _, fh := range doc.Hosts {
+		curH := st.cur.hosts[fh.ID]
+		if curH == nil || curH.AuthKeyID != "" || curH.Agent.ID != fh.Agent.ID || len(curH.AgentLabels) == 0 {
+			continue
+		}
+		mergedPolicy, mergedAgent := mergeAgentLabels(fh.PolicyLabels, nil, curH.AgentLabels)
+		if len(mergedPolicy) <= 64 {
+			fh.PolicyLabels = mergedPolicy
+			fh.AgentLabels = mergedAgent
+		}
+	}
 	hasHostCA := len(doc.HostCAPublicKeys) > 0
 	for _, h := range st.cur.sortedHosts {
 		if h.AuthKeyID == "" {
@@ -1494,6 +1640,17 @@ func (st *Store) ReloadDeclarative(fileSnap *Snapshot) (*Snapshot, error) {
 		return !declared && !was
 	}
 	doc := file
+	for _, fh := range doc.Hosts {
+		curH := st.cur.hosts[fh.ID]
+		if curH == nil || curH.AuthKeyID != "" || curH.Agent.ID != fh.Agent.ID || len(curH.AgentLabels) == 0 {
+			continue
+		}
+		mergedPolicy, mergedAgent := mergeAgentLabels(fh.PolicyLabels, nil, curH.AgentLabels)
+		if len(mergedPolicy) <= 64 {
+			fh.PolicyLabels = mergedPolicy
+			fh.AgentLabels = mergedAgent
+		}
+	}
 	nowCAs, wasCAs := set(managed.HostCAs), set(prev.HostCAs)
 	for _, key := range cur.HostCAPublicKeys {
 		if kept(key, nowCAs, wasCAs) {

@@ -13,8 +13,9 @@
   - `source-address` 限制设为独立可选配置（`direct_ca.source_address_mode`：`none` / `static` / `client_ip`），与隧道模式的 loopback 模板解耦。详见 [direct-ssh.md](direct-ssh.md)。
 - **`state_db` 模式下 `SIGHUP` 的同步范围**：启用 `state_db` 时，`SIGHUP` 默认只从 `policy_file` 同步 `admins` 与 `disabled_users`；主机、授权、证书角色与 Host CA 以数据库为准并通过管理员 API 维护，避免文件重载恢复已通过 API 撤销的授权。未启用 `state_db` 时仍全量重载。详见 [deployment.md](deployment.md)。
 - **声明式策略作为数据库的补充**：`policy_file_reload: "declarative"`（NixOS 模块在声明了 `policy` 时默认启用）下，`policy_file` 声明的主机、授权、证书角色与 Host CA 在每次启动与 `SIGHUP` 时生效，并与数据库中通过 API 或 Auth Key 创建的对象同时生效；从文件移除的声明会被删除，同一 ID 以文件为准。
-- **Auth Key 自助注册与临时节点（Ephemeral Node）**：
-  - 支持管理员签发 Auth Key（可过期或永不过期、一次性或可复用、携带预设 `policy_labels` + `allowed_login_users`、`ephemeral` 开关），供 `osmium-agent` 自助注册并换取每节点独立的隧道凭据；后端持久记录每个节点的注册 `auth_key_id`。启用 `ephemeral` 的节点在 WebSocket 断开时自动从后端删除，下次启动/重连若已被删除则自动重新注册。详见 [auth-keys.md](auth-keys.md)。
+- **Auth Key 自助注册、临时节点与文件化凭据/标签加载**：
+  - 支持管理员签发 Auth Key（可过期或永不过期、一次性或可复用、携带预设 `policy_labels` + `allowed_login_users`、`ephemeral` 开关），供 `osmium-agent` 自助注册并换取每节点独立的隧道凭据；后端持久记录每个节点的注册 `auth_key_id`。启用 `ephemeral` 的节点在 WebSocket 断开时自动从后端删除，下次启动/重连若已被删除则自动重新注册。
+  - Agent 支持通过通用 `token_file` / `--token-file`（自动识别 `osm_ak_...` 与 `osm_nt_...`）以及 `node_labels_file` / `--labels-file`（兼容 JSON 与 `key=value`，每次建连/重连重读）动态加载凭据和节点策略标签；服务端静态策略或 Auth Key 预设的 `policy_labels` 始终优先，不可被 Agent 覆盖。详见 [auth-keys.md](auth-keys.md)。
 
 ## 当前实现基线（对应未决项）
 
