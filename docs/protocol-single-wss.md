@@ -140,7 +140,7 @@ sequenceDiagram
   - `grants`、`admins`、`disabled_users`、`host_cas`
   - `web_sessions`、`cli_tokens`（重启不丢登录态与 CLI 令牌）
   - `audit_events`（带 `(ts, action, actor, user_lower, session_id, target)` 索引，由审计写协程微批落盘；启用 `state_db` 且未强制走远程 S3 全量扫描时可实现毫秒级审计检索）
-- 兼容 `policy_file`：首次启动若 DB 为空且配置了 `policy_file`，自动导入；配置 `state_db` 后 `SIGHUP` 只从 `policy_file` 同步 `admins` 与 `disabled_users`，其余策略以数据库为准（详见 [deployment.md](deployment.md)）；未配置 `state_db` 时 `SIGHUP` 仍全量重载 `policy_file`。
+- 兼容 `policy_file`：首次启动若 DB 为空且配置了 `policy_file`，自动导入；配置 `state_db` 后 `SIGHUP` 默认只从 `policy_file` 同步 `admins` 与 `disabled_users`，其余策略以数据库为准；设 `policy_file_reload: "declarative"` 时文件作为数据库之上的声明式层在启动与 `SIGHUP` 时应用（详见 [deployment.md](deployment.md)）；未配置 `state_db` 时 `SIGHUP` 仍全量重载 `policy_file`。
 
 ### 3.2 增量管理 API（管理员 + CSRF + 审计 + 精确影响范围推送）
 

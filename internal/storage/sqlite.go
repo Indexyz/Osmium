@@ -338,6 +338,30 @@ func (s *SQLiteStore) LoadDocument() (authz.Document, bool, error) {
 
 // SaveDocument atomically replaces the entire persisted policy document.
 func (s *SQLiteStore) SaveDocument(doc authz.Document) error {
+	return s.saveDocument(doc, nil)
+}
+
+// SaveDeclarative atomically replaces the persisted policy document together
+// with the record of which objects policy_file declares.
+func (s *SQLiteStore) SaveDeclarative(doc authz.Document, managed authz.FileManaged) error {
+	return s.saveDocument(doc, &managed)
+}
+
+// LoadFileManaged returns the objects recorded as declared by policy_file.
+func (s *SQLiteStore) LoadFileManaged() (authz.FileManaged, error) {
+	var m authz.FileManaged
+	var raw string
+	err := s.rdb.QueryRow(`SELECT value FROM policy_meta WHERE key = 'file_managed'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, nil
+	}
+	if err != nil {
+		return m, err
+	}
+	return m, json.Unmarshal([]byte(raw), &m)
+}
+
+func (s *SQLiteStore) saveDocument(doc authz.Document, managed *authz.FileManaged) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, err := s.wdb.Begin()
@@ -371,6 +395,11 @@ func (s *SQLiteStore) SaveDocument(doc authz.Document) error {
 	}
 	if err := setMeta("host_ca_public_keys", doc.HostCAPublicKeys); err != nil {
 		return err
+	}
+	if managed != nil {
+		if err := setMeta("file_managed", *managed); err != nil {
+			return err
+		}
 	}
 
 	if _, err := tx.Exec(`DELETE FROM host_labels`); err != nil {

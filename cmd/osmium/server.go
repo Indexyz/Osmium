@@ -164,6 +164,25 @@ func runServer(cfgPath string, log *slog.Logger) error {
 	if db != nil {
 		store.SetPersister(db)
 	}
+	// Declarative mode: policy_file is a layer on top of state_db, applied at
+	// every start (a restart must not lose a declared change) and on SIGHUP.
+	declarative := db != nil && cfg.PolicyFile != "" && cfg.PolicyFileReload == config.PolicyReloadDeclarative
+	if declarative {
+		managed, err := db.LoadFileManaged()
+		if err != nil {
+			return fmt.Errorf("load state_db file-managed record: %w", err)
+		}
+		store.SetFileManaged(managed)
+		fileSnap, err := authz.LoadFile(cfg.PolicyFile)
+		if err != nil {
+			return err
+		}
+		merged, err := store.ReloadDeclarative(fileSnap)
+		if err != nil {
+			return fmt.Errorf("apply declarative policy_file: %w", err)
+		}
+		log.Info("applied declarative policy_file on top of state_db", "policy_file", cfg.PolicyFile, "hosts", merged.HostCount())
+	}
 	if pruned, err := store.PruneEphemeralHosts(); err != nil {
 		return fmt.Errorf("prune stale ephemeral hosts: %w", err)
 	} else if len(pruned) > 0 {
@@ -300,6 +319,7 @@ func runServer(cfgPath string, log *slog.Logger) error {
 	// owns hosts, grants, cert roles and Host CAs (managed through the admin
 	// API), so only admins and disabled_users are taken from the file; without
 	// it the file is the whole policy and is reloaded in full.
+	// policy_file_reload=declarative instead layers the file on top of state_db.
 	if cfg.PolicyFile != "" {
 		hup := make(chan os.Signal, 1)
 		signal.Notify(hup, syscall.SIGHUP)
@@ -311,6 +331,19 @@ func runServer(cfgPath string, log *slog.Logger) error {
 					continue
 				}
 				before := store.Current()
+				if declarative {
+					merged, err := store.ReloadDeclarative(s)
+					if err != nil {
+						log.Error("policy reload failed; keeping current revision", "err", err)
+						continue
+					}
+					d := authz.DiffReload(before, merged)
+					log.Info("declarative policy_file reloaded on top of state_db", "revision", merged.Revision, "hosts", merged.HostCount(),
+						"hosts_added", d.HostsAdded, "hosts_removed", d.HostsRemoved,
+						"grants_added", d.GrantsAdded, "grants_removed", d.GrantsRemoved,
+						"cert_roles_added", d.CertRolesAdded, "cert_roles_removed", d.CertRolesRemoved)
+					continue
+				}
 				if db != nil {
 					merged, err := store.ReloadAdminsAndDisabled(s)
 					if err != nil {

@@ -146,10 +146,10 @@ in
       description = ''
         Declarative Osmium policy document written to `/etc/osmium/policy.json`.
         Updates trigger `SIGHUP` reload (`ExecReload`) without dropping active SSH sessions.
-        With `settings.state_db` set (the default) the reload only syncs `admins` and
-        `disabled_users`; hosts, grants, cert roles and Host CAs are imported once into an
-        empty database and managed through the admin API afterwards. Set
-        `settings.state_db = null` to have the whole document reloaded from this option.
+        With `settings.state_db` set (the default) this document is a declarative layer on
+        top of the database (`settings.policy_file_reload = "declarative"`): what it declares
+        is applied on every start and reload, objects removed from it are removed, and
+        objects created through the admin API or by Auth Key enrollment stay in effect.
       '';
     };
 
@@ -233,7 +233,24 @@ in
             type = lib.types.nullOr osmiumLib.pathStrType;
             default = if cfg.policy != null then "/etc/osmium/policy.json" else null;
             defaultText = lib.literalExpression ''if config.services.osmium.server.policy != null then "/etc/osmium/policy.json" else null'';
-            description = "Path to policy.json (bootstraps an empty state_db; on SIGHUP only `admins` and `disabled_users` are synced when state_db is set, the whole file otherwise).";
+            description = "Path to policy.json (bootstraps an empty state_db; see `policy_file_reload` for what it contributes afterwards).";
+          };
+
+          policy_file_reload = lib.mkOption {
+            type = lib.types.enum [
+              "admins"
+              "declarative"
+            ];
+            default = if cfg.policy != null then "declarative" else "admins";
+            defaultText = lib.literalExpression ''if config.services.osmium.server.policy != null then "declarative" else "admins"'';
+            description = ''
+              What `policy_file` contributes when `state_db` is set.
+              `declarative`: hosts, grants, cert roles and Host CAs declared in the file are
+              applied at every start and on `SIGHUP`, on top of the objects kept in the
+              database (created through the admin API or enrolled with an Auth Key); an object
+              removed from the file is removed, and the file wins over an API edit of an object
+              it declares. `admins`: only `admins` and `disabled_users` are synced on `SIGHUP`.
+            '';
           };
 
           state_db = lib.mkOption {

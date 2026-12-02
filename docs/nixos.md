@@ -83,9 +83,10 @@ Server 的所有私钥与凭据均通过运行时文件路径读取（`*_file` /
 
     # 声明式策略：写入 /etc/osmium/policy.json，nixos-rebuild switch 仅变更策略时自动触发
     # SIGHUP (ExecReload) 热重载，不会重启进程或中断在线 Agent / 活跃 SSH 会话
-    # 注意：默认启用 state_db 时，SIGHUP 只同步 admins 与 disabled_users；hosts / grants /
-    # cert_roles / host_ca_public_keys 仅在数据库为空的首次启动时导入，之后需通过管理员 API 维护。
-    # 若要让整份声明式策略在每次 rebuild 后生效，请设 settings.state_db = null（纯文件模式）。
+    # 默认启用 state_db 时，声明了 policy 即自动设 settings.policy_file_reload = "declarative"：
+    # 这里声明的 hosts / grants / cert_roles / host_ca_public_keys 在每次启动与重载时生效，
+    # 从这里删掉的条目会被移除；通过管理员 API 创建或 Auth Key 自助注册的对象同时保持生效。
+    # 对同一 ID 以这里的声明为准。
     policy = {
       scope = "prod";
       admins = [ { group = "ssh-admins"; } ];

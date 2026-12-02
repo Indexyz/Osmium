@@ -11,7 +11,8 @@
   - 除 NAT 后主机走 `osmium-agent` 隧道外，明确要求支持为**无 Agent 的普通 `sshd` 服务器**签发真实 SSH 用户证书，覆盖三种客户端形态：`osmium ssh` 自动直连、`osmium cert`/`osmium ssh-config` 原生 OpenSSH 集成，以及内置本地只读 `osmium ssh-agent` 守护进程（内存持有、自动轮换、吊销清零）。Web 浏览器终端保持仅走隧道模式，不直接发起服务端直连 TCP。
   - 隧道模式保持单主机精确 principal（~60s）；直连模式同时支持**单主机精确 principal** 短期证书与基于 `cert_roles` 的**角色/组级多主机 principal + 中长有效期（默认 4h，上限可配）**证书。
   - `source-address` 限制设为独立可选配置（`direct_ca.source_address_mode`：`none` / `static` / `client_ip`），与隧道模式的 loopback 模板解耦。详见 [direct-ssh.md](direct-ssh.md)。
-- **`state_db` 模式下 `SIGHUP` 的同步范围**：启用 `state_db` 时，`SIGHUP` 只从 `policy_file` 同步 `admins` 与 `disabled_users`；主机、授权、证书角色与 Host CA 以数据库为准并通过管理员 API 维护，避免文件重载恢复已通过 API 撤销的授权。未启用 `state_db` 时仍全量重载。详见 [deployment.md](deployment.md)。
+- **`state_db` 模式下 `SIGHUP` 的同步范围**：启用 `state_db` 时，`SIGHUP` 默认只从 `policy_file` 同步 `admins` 与 `disabled_users`；主机、授权、证书角色与 Host CA 以数据库为准并通过管理员 API 维护，避免文件重载恢复已通过 API 撤销的授权。未启用 `state_db` 时仍全量重载。详见 [deployment.md](deployment.md)。
+- **声明式策略作为数据库的补充**：`policy_file_reload: "declarative"`（NixOS 模块在声明了 `policy` 时默认启用）下，`policy_file` 声明的主机、授权、证书角色与 Host CA 在每次启动与 `SIGHUP` 时生效，并与数据库中通过 API 或 Auth Key 创建的对象同时生效；从文件移除的声明会被删除，同一 ID 以文件为准。
 - **Auth Key 自助注册与临时节点（Ephemeral Node）**：
   - 支持管理员签发 Auth Key（可过期或永不过期、一次性或可复用、携带预设 `policy_labels` + `allowed_login_users`、`ephemeral` 开关），供 `osmium-agent` 自助注册并换取每节点独立的隧道凭据；后端持久记录每个节点的注册 `auth_key_id`。启用 `ephemeral` 的节点在 WebSocket 断开时自动从后端删除，下次启动/重连若已被删除则自动重新注册。详见 [auth-keys.md](auth-keys.md)。
 

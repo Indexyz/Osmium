@@ -1034,6 +1034,7 @@ type Persister interface {
 	SaveHostCAs(keys []string) error
 	SaveDisabledUsers(disabled []SubjectSelector) error
 	SaveAdminsAndDisabledUsers(admins, disabled []SubjectSelector) error
+	SaveDeclarative(doc Document, managed FileManaged) error
 }
 
 // Store holds the current snapshot, persists incremental mutations if a
@@ -1045,6 +1046,7 @@ type Store struct {
 	persister     Persister
 	listeners     []func(*Snapshot)
 	hostListeners []func(snap *Snapshot, agentIDs []string)
+	fileManaged   FileManaged // objects declared by policy_file (declarative reload)
 }
 
 // NewStore creates a store with an initial snapshot.
@@ -1412,6 +1414,143 @@ func (st *Store) ReloadPreservingEnrolled(fileSnap *Snapshot) (*Snapshot, error)
 	st.rev++
 	snap.Revision = st.rev
 	st.cur = snap
+	ls := slices.Clone(st.listeners)
+	st.mu.Unlock()
+	for _, l := range ls {
+		l(snap)
+	}
+	return snap, nil
+}
+
+// FileManaged records which objects policy_file declared at the last
+// declarative reload, so that an object later removed from the file is removed
+// from the policy too, while objects created through the admin API or by Auth
+// Key enrollment are left alone.
+type FileManaged struct {
+	Hosts     []string `json:"hosts,omitempty"`
+	Grants    []string `json:"grants,omitempty"`
+	CertRoles []string `json:"cert_roles,omitempty"`
+	HostCAs   []string `json:"host_cas,omitempty"`
+}
+
+// SetFileManaged installs the record loaded from persistent storage at startup.
+func (st *Store) SetFileManaged(m FileManaged) {
+	st.mu.Lock()
+	st.fileManaged = m
+	st.mu.Unlock()
+}
+
+// ReloadDeclarative applies policy_file as a declarative layer on top of the
+// policy kept in the persistent store:
+//
+//   - every host, grant, cert role and Host CA the file declares is installed
+//     as declared (the file wins over an API edit of the same ID);
+//   - objects the file declared at the previous reload but no longer does are
+//     removed;
+//   - everything else — created through the admin API or enrolled with an Auth
+//     Key — stays in effect;
+//   - scope, admins and disabled_users come from the file.
+//
+// Grants in the file need unique non-empty IDs: without one a grant cannot be
+// tracked across reloads.
+func (st *Store) ReloadDeclarative(fileSnap *Snapshot) (*Snapshot, error) {
+	file := fileSnap.Document()
+	seenGrant := make(map[string]struct{}, len(file.Grants))
+	for i, g := range file.Grants {
+		if g.ID == "" {
+			return nil, fmt.Errorf("policy: declarative reload: grant #%d has no id", i)
+		}
+		if _, dup := seenGrant[g.ID]; dup {
+			return nil, fmt.Errorf("policy: declarative reload: duplicate grant id %q", g.ID)
+		}
+		seenGrant[g.ID] = struct{}{}
+	}
+	set := func(ids []string) map[string]struct{} {
+		m := make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			m[id] = struct{}{}
+		}
+		return m
+	}
+	managed := FileManaged{HostCAs: slices.Clone(file.HostCAPublicKeys)}
+	for _, h := range file.Hosts {
+		managed.Hosts = append(managed.Hosts, h.ID)
+	}
+	for _, g := range file.Grants {
+		managed.Grants = append(managed.Grants, g.ID)
+	}
+	for _, r := range file.CertRoles {
+		managed.CertRoles = append(managed.CertRoles, r.ID)
+	}
+
+	st.mu.Lock()
+	cur := st.cur.Document()
+	prev := st.fileManaged
+	// kept reports whether a current object survives: not redeclared by the
+	// file (the file's version is used instead) and not dropped from it.
+	kept := func(id string, now, before map[string]struct{}) bool {
+		_, declared := now[id]
+		_, was := before[id]
+		return !declared && !was
+	}
+	doc := file
+	nowCAs, wasCAs := set(managed.HostCAs), set(prev.HostCAs)
+	for _, key := range cur.HostCAPublicKeys {
+		if kept(key, nowCAs, wasCAs) {
+			doc.HostCAPublicKeys = append(doc.HostCAPublicKeys, key)
+		}
+	}
+	hasHostCA := len(doc.HostCAPublicKeys) > 0
+	nowHosts, wasHosts := set(managed.Hosts), set(prev.Hosts)
+	for _, h := range cur.Hosts {
+		if !kept(h.ID, nowHosts, wasHosts) {
+			continue
+		}
+		if h.AuthKeyID != "" {
+			// An enrolled node gives way to a declared host claiming the same
+			// agent identity, as in ReloadPreservingEnrolled.
+			if h.Agent.ID != "" && fileSnap.byAgentID[h.Agent.ID] != nil {
+				continue
+			}
+			if h.Agent.ClientCertCN != "" && fileSnap.byCN[h.Agent.ClientCertCN] != nil {
+				continue
+			}
+			if h.Agent.TokenHash != "" && fileSnap.byTokenHash[h.Agent.TokenHash] != nil {
+				continue
+			}
+			if len(h.SSHHostKeys) == 0 && !hasHostCA {
+				continue
+			}
+		}
+		doc.Hosts = append(doc.Hosts, h)
+	}
+	nowGrants, wasGrants := set(managed.Grants), set(prev.Grants)
+	for _, g := range cur.Grants {
+		if kept(g.ID, nowGrants, wasGrants) {
+			doc.Grants = append(doc.Grants, g)
+		}
+	}
+	nowRoles, wasRoles := set(managed.CertRoles), set(prev.CertRoles)
+	for _, r := range cur.CertRoles {
+		if kept(r.ID, nowRoles, wasRoles) {
+			doc.CertRoles = append(doc.CertRoles, r)
+		}
+	}
+	snap, err := Build(doc)
+	if err != nil {
+		st.mu.Unlock()
+		return nil, err
+	}
+	if st.persister != nil {
+		if err := st.persister.SaveDeclarative(snap.Document(), managed); err != nil {
+			st.mu.Unlock()
+			return nil, fmt.Errorf("authz: persist declarative policy: %w", err)
+		}
+	}
+	st.rev++
+	snap.Revision = st.rev
+	st.cur = snap
+	st.fileManaged = managed
 	ls := slices.Clone(st.listeners)
 	st.mu.Unlock()
 	for _, l := range ls {

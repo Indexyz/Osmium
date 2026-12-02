@@ -34,7 +34,7 @@ osmium ssh-agent ───┘          │ 单条 mTLS WSS（/agent/v1/tunnel, w
   - **原生隧道模式**：用户本机的 OpenSSH 客户端与 NAT 后 sshd 端到端通信，Server 只做授权、签发证书、下发固定 host key / Host CA 与字节转发，看不到明文。见 [native-ssh.md](native-ssh.md)。
   - **无 Agent 直连模式**：针对网络可达的普通 `sshd` 服务器，Server 通过独立 `direct_ca` provisioner 签发单主机短期证书（默认 60s）或角色/组级中短期证书（如 1h–8h，经 `cert_roles` 授权与封顶，并支持可选 `source-address` 限制）。CLI 提供 `osmium ssh` 自动直连、`osmium cert`、`osmium ssh-config` 与内置只读常驻 `osmium ssh-agent`（内存持有、自动轮换密钥、吊销秒清）。见 [direct-ssh.md](direct-ssh.md)。
 - **授权与持久化**完全在服务端（[design/03-authorization.md](design/03-authorization.md)）：
-  - 支持可选内嵌纯 Go SQLite（WAL 模式，`state_db`）单二进制持久化主机、标签、授权、Host CA、Web 会话、CLI 令牌与审计索引，同时保留 `policy_file` 兼容导入与 `SIGHUP` 重载（启用 `state_db` 时仅同步 `admins` 与 `disabled_users`）；
+  - 支持可选内嵌纯 Go SQLite（WAL 模式，`state_db`）单二进制持久化主机、标签、授权、Host CA、Web 会话、CLI 令牌与审计索引，同时保留 `policy_file` 兼容导入与 `SIGHUP` 重载（启用 `state_db` 时默认仅同步 `admins` 与 `disabled_users`，或以 `policy_file_reload: "declarative"` 作为数据库之上的声明式层）；
   - 提供管理员增量 API（主机/授权/Host CA 增删改），变更仅精确影响相关主机，无需全量扫描；
   - 客户端只能提交 `host_id`、`login_user`、终端尺寸，原生模式下再加一把公钥；principal、TTL、标签和 CA 参数都由服务端决定；Agent 上报的标签只用于展示；
   - 支持策略级 `disabled_users`（优先于 `admins` 与 `grants`）及管理员集中吊销 API（清除 Web 会话、CLI 令牌并关闭活跃 SSH 会话）。

@@ -59,10 +59,15 @@ Agent 仅向 Server 发起**一条 mTLS WSS**（`/agent/v1/tunnel`），并通�
 - 之后可通过管理员增量 API（`PUT/DELETE /api/v1/admin/hosts/{id}`、`PUT/DELETE /api/v1/admin/grants/{id}`、`GET/PUT/DELETE /api/v1/admin/cert-roles/{id}`、`PUT /api/v1/admin/host-cas`）秒级修改单台主机、授权或证书角色，仅精确影响目标主机，无需重写整个 `policy.json`；
 - Web 登录会话、CLI 令牌与审计索引均持久化在 `state_db` 中，Server 重启不丢登录态且审计检索走本地索引；
 - 修改 `policy_file` 后向 Server 发送 `SIGHUP` 的行为取决于是否配置 `state_db`：
-  - **已配置 `state_db`**：主机、授权、证书角色与 Host CA 以数据库为准（通过管理员 API 维护），`SIGHUP` **只同步 `admins` 与 `disabled_users`**（这两项没有 API，`policy_file` 是唯一入口）。这样通过 API 删除的授权或禁用的主机不会因一次重载而恢复。文件中存在但数据库中没有的主机/授权/证书角色不会被应用，Server 会打印列出这些 ID 的 `WARN` 日志。
+  - **已配置 `state_db`，`policy_file_reload: "admins"`（默认）**：主机、授权、证书角色与 Host CA 以数据库为准（通过管理员 API 维护），`SIGHUP` **只同步 `admins` 与 `disabled_users`**（这两项没有 API，`policy_file` 是唯一入口）。这样通过 API 删除的授权或禁用的主机不会因一次重载而恢复。文件中存在但数据库中没有的主机/授权/证书角色不会被应用，Server 会打印列出这些 ID 的 `WARN` 日志。重启仍从数据库加载，不重新读取 `policy_file`。
+  - **已配置 `state_db`，`policy_file_reload: "declarative"`**：`policy_file` 作为数据库之上的声明式层，在**每次启动与 `SIGHUP`** 时应用，两边的对象同时生效：
+    - 文件声明的主机、授权、证书角色与 Host CA 按文件内容生效；对同一 ID，文件优先于此前的 API 修改（包括 API 删除后被重新装回）；
+    - 上次由文件声明、这次已从文件移除的对象会被删除（Server 在 `state_db` 中记录哪些对象来自文件）；
+    - 通过管理员 API 创建或由 Auth Key 自助注册的对象保持生效；
+    - `scope`、`admins`、`disabled_users` 取自文件；
+    - 文件中的授权必须有唯一且非空的 `id`，否则重载被拒绝。要撤销文件声明的授权，请从文件中删除它，而不是仅通过 API 删除。
   - **未配置 `state_db`**：`policy_file` 即全部策略，`SIGHUP` 全量热加载（保留 Auth Key 自助注册的节点）；若重载覆盖了此前经 API 做的内存变更，会打印列出受影响 ID 的 `WARN` 日志。
-  - 两种模式下若持久化失败，本次重载整体放弃并保持当前策略版本。
-  - 注意：已配置 `state_db` 时，重启仍从数据库加载策略，不会重新读取 `policy_file`；要让文件里的 `admins` / `disabled_users` 变更生效需发送 `SIGHUP`。
+  - 任一模式下若持久化失败，本次重载整体放弃并保持当前策略版本。
 
 ## 5. 启动与 50,000+ 设备调优
 

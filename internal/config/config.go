@@ -149,6 +149,12 @@ type Server struct {
 	PublicURL  string `json:"public_url"`
 	PolicyFile string `json:"policy_file"`
 	StateDB    string `json:"state_db"` // optional embedded SQLite WAL database path
+	// PolicyFileReload selects what policy_file contributes when state_db is
+	// set: "admins" (default) syncs only admins and disabled_users on SIGHUP;
+	// "declarative" additionally applies the hosts, grants, cert roles and Host
+	// CAs the file declares, at startup and on SIGHUP, on top of the objects
+	// kept in state_db. Ignored without state_db (the file is the whole policy).
+	PolicyFileReload string `json:"policy_file_reload"`
 
 	AgentListen   string `json:"agent_listen"`
 	AgentTLSCert  string `json:"agent_tls_cert"`
@@ -230,6 +236,13 @@ func LoadServer(path string) (*Server, error) {
 	if (c.PolicyFile == "" && c.StateDB == "") || c.PublicURL == "" {
 		return nil, errors.New("config: public_url and at least one of policy_file or state_db are required")
 	}
+	switch c.PolicyFileReload {
+	case "":
+		c.PolicyFileReload = PolicyReloadAdmins
+	case PolicyReloadAdmins, PolicyReloadDeclarative:
+	default:
+		return nil, fmt.Errorf("config: policy_file_reload must be %q or %q", PolicyReloadAdmins, PolicyReloadDeclarative)
+	}
 	if c.AgentTLSCert == "" || c.AgentTLSKey == "" || c.AgentClientCA == "" {
 		return nil, errors.New("config: agent_tls_cert, agent_tls_key and agent_client_ca are required (Agent mTLS)")
 	}
@@ -290,3 +303,9 @@ func LoadAgent(path string) (*Agent, error) {
 	}
 	return &c, nil
 }
+
+// Values of Server.PolicyFileReload.
+const (
+	PolicyReloadAdmins      = "admins"
+	PolicyReloadDeclarative = "declarative"
+)

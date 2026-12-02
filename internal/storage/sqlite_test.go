@@ -524,3 +524,80 @@ func TestReloadAdminsAndDisabledPersists(t *testing.T) {
 		t.Fatalf("API-managed grant lost: %+v", doc.Grants)
 	}
 }
+
+// The record of file-declared objects must survive a restart: otherwise an
+// object removed from policy_file while the server was down would linger.
+func TestDeclarativeReloadRemembersFileObjectsAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "osmium.db")
+	build := func(grants ...authz.Grant) *authz.Snapshot {
+		t.Helper()
+		snap, err := authz.Build(authz.Document{Scope: "t1", Admins: []authz.SubjectSelector{{Group: "admins"}}, Grants: grants})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+	grant := func(id string) authz.Grant {
+		return authz.Grant{ID: id, Subjects: []authz.SubjectSelector{{UserID: "u-bob"}}, Hosts: authz.HostSelector{IDs: []string{"h1"}}, Logins: []string{"ops"}}
+	}
+	grantIDs := func(doc authz.Document) string {
+		var ids []string
+		for _, g := range doc.Grants {
+			ids = append(ids, g.ID)
+		}
+		return strings.Join(ids, ",")
+	}
+
+	db, err := storage.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := build()
+	if err := db.SaveDocument(initial.Document()); err != nil {
+		t.Fatal(err)
+	}
+	store := authz.NewStore(initial)
+	store.SetPersister(db)
+	if _, err := store.UpsertGrant(grant("g-api")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ReloadDeclarative(build(grant("g-file"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restart with g-file dropped from the file.
+	db2, err := storage.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+	doc, ok, err := db2.LoadDocument()
+	if err != nil || !ok {
+		t.Fatalf("load: ok=%v err=%v", ok, err)
+	}
+	snap, err := authz.Build(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store2 := authz.NewStore(snap)
+	store2.SetPersister(db2)
+	managed, err := db2.LoadFileManaged()
+	if err != nil || len(managed.Grants) != 1 || managed.Grants[0] != "g-file" {
+		t.Fatalf("managed=%+v err=%v", managed, err)
+	}
+	store2.SetFileManaged(managed)
+	merged, err := store2.ReloadDeclarative(build())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := grantIDs(merged.Document()); got != "g-api" {
+		t.Fatalf("grants after restart = %q, want g-api", got)
+	}
+	doc, _, err = db2.LoadDocument()
+	if err != nil || grantIDs(doc) != "g-api" {
+		t.Fatalf("persisted grants = %q err=%v", grantIDs(doc), err)
+	}
+}

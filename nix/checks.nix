@@ -323,6 +323,7 @@
               test "$(jq -r '.ssh_target' ${agentJsonFile})" = "127.0.0.1:2222"
               test "$(jq -r '.reported_labels.os' ${agentJsonFile})" = "nixos"
               test "$(jq -r '.policy_file' ${serverJsonFile})" = "/etc/osmium/policy.json"
+              test "$(jq -r '.policy_file_reload' ${serverJsonFile})" = "declarative"
 
               echo "3. Validating generated server.json, agent.json, and policy.json with Go parsers..."
               export HOME="$TMPDIR/home"

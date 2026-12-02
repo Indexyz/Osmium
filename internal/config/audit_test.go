@@ -59,3 +59,35 @@ func TestAuditS3Config(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyFileReloadMode(t *testing.T) {
+	load := func(mode string) (*config.Server, error) {
+		t.Helper()
+		b, err := os.ReadFile("../../examples/server.example.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		if mode != "" {
+			m["policy_file_reload"], _ = json.Marshal(mode)
+		}
+		out, _ := json.Marshal(m)
+		path := filepath.Join(t.TempDir(), "server.json")
+		if err := os.WriteFile(path, out, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return config.LoadServer(path)
+	}
+	for mode, want := range map[string]string{"": config.PolicyReloadAdmins, "admins": config.PolicyReloadAdmins, "declarative": config.PolicyReloadDeclarative} {
+		c, err := load(mode)
+		if err != nil || c.PolicyFileReload != want {
+			t.Errorf("mode %q: got %v, err %v", mode, c, err)
+		}
+	}
+	if _, err := load("full"); err == nil {
+		t.Error("unknown policy_file_reload accepted")
+	}
+}
